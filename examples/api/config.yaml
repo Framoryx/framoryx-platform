@@ -1,0 +1,51 @@
+template:
+  version: 0.1.0
+deployment:
+  enabled: true
+  cluster: hml-1
+  namespace: example-hml
+application:
+  name: sample-api
+image:
+  repository: example.invalid/sample-api
+  digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+service:
+  enabled: true
+  port: 8080
+configMap:
+  enabled: true
+  data:
+    APPLICATION_MODE: hml
+route:
+  enabled: true
+  host: api.example.invalid
+  gateway:
+    name: public
+    namespace: gateway-system
+    sectionName: https
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 70
+probes:
+  startup:
+    httpGet:
+      path: /health/startup
+      port: http
+    failureThreshold: 30
+    periodSeconds: 5
+  readiness:
+    httpGet:
+      path: /health/ready
+      port: http
+  liveness:
+    httpGet:
+      path: /health/live
+      port: http
+secretRefs:
+  - name: sample-runtime
+secretMounts:
+  - name: identity
+    secretName: sample-identity
+    mountPath: /var/run/identity

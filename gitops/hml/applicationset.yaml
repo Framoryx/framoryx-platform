@@ -1,0 +1,53 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: framoryx-hml
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions:
+    - missingkey=error
+  generators:
+    - matrix:
+        generators:
+          - scmProvider:
+              cloneProtocol: https
+              github:
+                organization: Framoryx
+                allBranches: false
+                tokenRef:
+                  secretName: github-discovery
+                  key: token
+              filters:
+                - labelMatch: '^framoryx-deploy$'
+                  pathsExist:
+                    - deploy/config.yaml
+          - git:
+              repoURL: '{{ .url }}'
+              revision: '{{ .sha }}'
+              files:
+                - path: deploy/config.yaml
+  template:
+    metadata:
+      name: '{{ printf "%s-%s-hml" (.repository | normalize | trunc 35) (.repository | sha256sum | trunc 8) }}'
+    spec:
+      project: framoryx-hml
+      sources:
+        - repoURL: https://github.com/Framoryx/framoryx-platform.git
+          targetRevision: 'workload-{{ .template.version }}'
+          path: charts/workload
+          helm:
+            releaseName: '{{ .application.name }}'
+            valueFiles:
+              - $values/deploy/config.yaml
+        - repoURL: '{{ .url }}'
+          targetRevision: '{{ .sha }}'
+          ref: values
+      destination:
+        name: '{{ .deployment.cluster }}'
+        namespace: '{{ .deployment.namespace }}'
+      syncPolicy:
+        syncOptions:
+          - FailOnSharedResource=true
+  syncPolicy:
+    preserveResourcesOnDeletion: true

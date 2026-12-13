@@ -1,0 +1,28 @@
+template:
+  version: 0.1.0
+deployment:
+  enabled: true
+  cluster: hml-1
+  namespace: example-hml
+application:
+  name: sample-worker
+image:
+  repository: example.invalid/sample-worker
+  digest: sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+replicaCount: 1
+service:
+  enabled: false
+configMap:
+  enabled: true
+  data:
+    APPLICATION_MODE: hml
+resources:
+  requests:
+    cpu: 500m
+    memory: 512Mi
+  limits:
+    memory: 1Gi
+scratch:
+  mountPath: /tmp
+  sizeLimit: 5Gi
+terminationGracePeriodSeconds: 120

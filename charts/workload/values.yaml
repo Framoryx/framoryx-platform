@@ -1,0 +1,48 @@
+template:
+  version: 0.1.0
+deployment:
+  enabled: false
+  cluster: hml-1
+  namespace: default
+application:
+  name: application
+image:
+  repository: ''
+  digest: ''
+replicaCount: 1
+service:
+  enabled: false
+  port: 8080
+configMap:
+  enabled: false
+  data: {}
+route:
+  enabled: false
+  host: ''
+  path: /
+  gateway:
+    name: ''
+    namespace: ''
+    sectionName: ''
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+probes: {}
+hpa:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 70
+serviceAccount:
+  create: true
+  name: ''
+  annotations: {}
+secretRefs: []
+secretMounts: []
+scratch:
+  mountPath: /tmp
+  sizeLimit: 1Gi
+terminationGracePeriodSeconds: 30

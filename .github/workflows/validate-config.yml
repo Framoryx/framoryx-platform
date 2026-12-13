@@ -1,0 +1,43 @@
+name: Validar configuração da aplicação
+on:
+  workflow_call:
+    inputs:
+      platform-ref:
+        type: string
+        required: true
+      config-path:
+        type: string
+        required: false
+        default: deploy/config.yaml
+permissions:
+  contents: read
+jobs:
+  values:
+    name: Schema e manifests Kubernetes da aplicação
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Obter configuração da aplicação
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: application
+      - name: Obter a versão do validador e chart
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Framoryx/framoryx-platform
+          ref: ${{ inputs.platform-ref }}
+          persist-credentials: false
+          path: platform
+      - name: Preparar Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Instalar dependência fixada
+        run: python -m pip install --require-hashes -r platform/scripts/requirements.txt
+      - name: Instalar Helm com checksum verificado
+        run: bash platform/scripts/install-helm.sh
+      - name: Validar valores e renderização
+        env:
+          CONFIG_PATH: ${{ inputs.config-path }}
+        run: python platform/scripts/validate-config.py "application/$CONFIG_PATH" --chart platform/charts/workload
