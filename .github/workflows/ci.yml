@@ -1,0 +1,87 @@
+name: CI da plataforma
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chart-lint:
+    name: Validação do chart Helm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Obter código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Instalar Helm com checksum verificado
+        run: bash scripts/install-helm.sh
+      - name: Validar chart e exemplos
+        run: |
+          helm lint charts/workload --strict
+          helm lint charts/workload --strict --namespace example-hml -f examples/api/config.yaml
+          helm lint charts/workload --strict --namespace example-hml -f examples/worker/config.yaml
+  chart-tests:
+    name: Testes dos manifests e valores inválidos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Obter código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Preparar Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Instalar dependência de validação fixada
+        run: python -m pip install --require-hashes -r scripts/requirements.txt
+      - name: Instalar Helm com checksum verificado
+        run: bash scripts/install-helm.sh
+      - name: Executar testes
+        run: python -m unittest discover -s tests -p 'test_*.py'
+  manifests:
+    name: Renderização Kubernetes e empacotamento
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Obter código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Instalar Helm com checksum verificado
+        run: bash scripts/install-helm.sh
+      - name: Renderizar exemplos e empacotar chart
+        run: |
+          helm template api charts/workload -f examples/api/config.yaml --namespace example-hml > /tmp/api.yaml
+          helm template worker charts/workload -f examples/worker/config.yaml --namespace example-hml > /tmp/worker.yaml
+          helm package charts/workload --destination /tmp
+  required-checks:
+    name: Verificações obrigatórias da plataforma
+    if: always()
+    needs: [chart-lint, chart-tests, manifests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Exigir sucesso de todos os jobs
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          results = json.loads(os.environ["JOB_RESULTS"])
+          failed = [name for name, result in results.items() if result["result"] != "success"]
+          if failed:
+              raise SystemExit("Jobs sem sucesso: " + ", ".join(failed))
+          print("Todos os jobs aprovados.")
+          PY
