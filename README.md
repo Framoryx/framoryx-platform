@@ -2,4 +2,10 @@
 
 Plataforma de infraestrutura e implantação do Framoryx.
 
-A [organização da plataforma](docs/arquitetura.md) descreve os templates compartilhados e a configuração mantida por cada aplicação. A implementação de Helm, Terraform e Argo CD está pendente.
+O chart Helm compartilhado em `charts/workload` gera os recursos Kubernetes a partir do `deploy/config.yaml` mantido por cada aplicação. Os exemplos são genéricos; a descoberta dos repositórios ocorre por convenção GitHub, sem catálogo fixo de serviços.
+
+- [Organização e decisões](docs/arquitetura.md)
+- [Uso do chart e contrato de configuração](docs/helm.md)
+- [Descoberta, permissões e bootstrap GitOps](gitops/README.md)
+
+EKS, um cluster inicial mínimo e Amazon MQ com RabbitMQ foram escolhidos para a infraestrutura. Terraform, publicação OCI/ECR, instalação do cluster e integração real do Argo CD permanecem pendentes. Os manifests desta entrega preparam a implantação e ainda precisam da configuração e validação do ambiente.
