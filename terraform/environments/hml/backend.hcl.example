@@ -1,0 +1,7 @@
+bucket       = "substituir-pelo-bucket-do-bootstrap"
+key          = "hml/terraform.tfstate"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true
+kms_key_id   = "arn:aws:kms:us-east-1:000000000000:key/substituir"
+allowed_account_ids = ["000000000000"]

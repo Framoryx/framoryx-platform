@@ -1,0 +1,12 @@
+aws_region           = "us-east-1"
+aws_account_id       = "000000000000"
+availability_zones   = ["us-east-1a", "us-east-1b"]
+admin_principal_arns = ["arn:aws:iam::000000000000:role/substituir-admin"]
+kubernetes_version   = "1.35"
+rds_engine_version   = "17.7"
+mq_engine_version    = "3.13"
+artifact_bucket_names = {
+  originals = "substituir-conta-hml-originals"
+  archives  = "substituir-conta-hml-archives"
+}
+ecr_repositories = []
