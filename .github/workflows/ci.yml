@@ -64,10 +64,89 @@ jobs:
           helm template api charts/workload -f examples/api/config.yaml --namespace example-hml > /tmp/api.yaml
           helm template worker charts/workload -f examples/worker/config.yaml --namespace example-hml > /tmp/worker.yaml
           helm package charts/workload --destination /tmp
+  terraform-format:
+    name: Formatação Terraform de homologação
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Obter código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Instalar Terraform com checksum verificado
+        run: bash scripts/install-terraform.sh
+      - name: Verificar formatação
+        run: terraform fmt -check -recursive terraform
+  terraform-tests:
+    name: Validação e planos simulados Terraform
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [terraform/bootstrap, terraform/environments/hml]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Obter código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Instalar Terraform com checksum verificado
+        run: bash scripts/install-terraform.sh
+      - name: Inicializar sem backend
+        working-directory: ${{ matrix.directory }}
+        run: terraform init -backend=false -input=false -lockfile=readonly
+      - name: Validar configuração
+        working-directory: ${{ matrix.directory }}
+        run: terraform validate -no-color
+      - name: Testar com provider simulado
+        working-directory: ${{ matrix.directory }}
+        run: terraform test -no-color
+  security:
+    name: Segurança da infraestrutura Terraform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Obter código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Instalar Trivy com checksum verificado
+        run: bash scripts/install-security-tool.sh trivy
+      - name: Verificar configurações de infraestrutura
+        run: trivy config --severity HIGH,CRITICAL --exit-code 1 terraform
+  secrets:
+    name: Segredos no histórico Git
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Obter histórico completo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Instalar Gitleaks com checksum verificado
+        run: bash scripts/install-security-tool.sh gitleaks
+      - name: Verificar segredos
+        run: gitleaks git --redact --exit-code 1
+  workflow:
+    name: Validação dos workflows e scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Obter código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Instalar actionlint com checksum verificado
+        run: bash scripts/install-security-tool.sh actionlint
+      - name: Validar sintaxe
+        run: |
+          actionlint
+          bash -n scripts/install-helm.sh scripts/install-terraform.sh scripts/install-security-tool.sh
   required-checks:
     name: Verificações obrigatórias da plataforma
     if: always()
-    needs: [chart-lint, chart-tests, manifests]
+    needs: [chart-lint, chart-tests, manifests, terraform-format, terraform-tests, security, secrets, workflow]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
