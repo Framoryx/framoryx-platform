@@ -33,7 +33,7 @@ A promoção entre ambientes deve reutilizar o digest aprovado. Publicação de 
 
 ## Infraestrutura e operação pendentes
 
-Terraform deverá criar os recursos AWS que lhe forem atribuídos e preparar o acesso ao cluster. O bootstrap instala o GitOps e registra destinos. Argo CD passa a reconciliar somente os recursos Kubernetes sob sua responsabilidade. Cada recurso terá um responsável para evitar reconciliação concorrente.
+A [base Terraform HML](../terraform/README.md) descreve rede, EKS, PostgreSQL, Amazon MQ, S3 e ECR. Sua validação usa planos simulados; o provisionamento ainda depende de conta, parâmetros e revisão de custo. O bootstrap instala o GitOps e registra destinos. Argo CD passa a reconciliar somente os recursos Kubernetes sob sua responsabilidade. Cada recurso terá um responsável para evitar reconciliação concorrente.
 
 Permanecem pendentes a conta/região, VPC e conectividade, ECR, PostgreSQL, Amazon MQ, S3, DNS, entrada pública, certificados, segredos e limites de custo. O estado remoto do Terraform e suas permissões precisam de desenho próprio.
 
