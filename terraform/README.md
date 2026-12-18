@@ -82,4 +82,4 @@ Os buckets de arquivos não recebem expiração automática nesta base. A expira
 
 Ainda faltam identidades AWS por workload, usuários específicos do banco/broker, bootstrap Argo CD, segredos e certificados, Gateway/controlador, API Gateway/WAF, observabilidade operacional e testes ponta a ponta. Os outputs fornecem referências de infraestrutura, sem instalar os workloads do chart.
 
-Para agendar o worker no grupo de extração, a configuração Helm precisa evoluir com nodeSelector/affinity e tolerations correspondentes ao label/taint framoryx.io/workload=extraction. O chart0.1.0 ainda não oferece esses campos. Essa ligação e os recursos medidos dos pods devem ser definidos antes de ativar o grupo.
+O chart0.2.0 oferece nodeSelector e tolerations para direcionar o worker ao grupo de extração. A configuração HML do worker usa o label/taint framoryx.io/workload=extraction. O grupo permanece com desired_size zero nesta base; é necessário habilitar capacidade por revisão antes de ativar o workload. Requests/limits de ephemeral-storage e scratch são configurados na aplicação, separadamente do disco EBS dos nós.
