@@ -16,7 +16,7 @@ VPA necessita de instalação e métricas no cluster. Recursos recomendados pode
 
 Escala por CPU simultânea em HPA e VPA precisa de desenho conjunto, porque as alterações de requests influenciam o cálculo de utilização. Para o worker, a fila e a duração dos jobs são sinais adicionais a avaliar para escala horizontal.
 
-A configuração desta entrega não instala VPA, Karpenter ou Cluster Autoscaler. O grupo de extração começa sem nós e deve receber configuração de agendamento da aplicação antes da ativação. Alterações de tipo de instância, disco e rollout podem substituir nós e interromper execuções.
+A configuração desta entrega não instala VPA, Karpenter ou Cluster Autoscaler. O grupo de extração começa sem nós. O chart0.2.0 permite declarar nodeSelector e tolerations para esse grupo; sua capacidade precisa ser aumentada antes de habilitar o workload. Alterações de tipo de instância, disco e rollout podem substituir nós e interromper execuções.
 
 ## Critérios de validação
 
