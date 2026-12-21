@@ -8,7 +8,7 @@
       "additionalProperties": false,
       "properties": {
         "version": {
-          "const": "0.1.0"
+          "const": "0.2.0"
         }
       },
       "required": [
@@ -207,6 +207,9 @@
               "type": "string",
               "minLength": 1,
               "pattern": "^([0-9]+(\\.[0-9]+)?|\\.[0-9]+)([eE][+-]?[0-9]+|n|u|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$"
+            },
+            "ephemeral-storage": {
+              "$ref": "#/definitions/positiveQuantity"
             }
           },
           "required": []
@@ -224,6 +227,9 @@
               "type": "string",
               "minLength": 1,
               "pattern": "^([0-9]+(\\.[0-9]+)?|\\.[0-9]+)([eE][+-]?[0-9]+|n|u|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$"
+            },
+            "ephemeral-storage": {
+              "$ref": "#/definitions/positiveQuantity"
             }
           },
           "required": []
@@ -858,6 +864,21 @@
     "terminationGracePeriodSeconds": {
       "type": "integer",
       "minimum": 1
+    },
+    "nodeSelector": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/definitions/labelKey"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/labelValue"
+      }
+    },
+    "tolerations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/toleration"
+      }
     }
   },
   "required": [
@@ -985,5 +1006,126 @@
         }
       }
     }
-  ]
+  ],
+  "definitions": {
+    "labelKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 317,
+      "anyOf": [
+        {
+          "maxLength": 63,
+          "pattern": "^[A-Za-z0-9](?:[-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+        },
+        {
+          "allOf": [
+            {
+              "pattern": "^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)*/[A-Za-z0-9](?:[-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+            },
+            {
+              "pattern": "^.{1,253}/[^/]+$"
+            }
+          ]
+        }
+      ]
+    },
+    "labelValue": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^(?:[A-Za-z0-9](?:[-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)?$"
+    },
+    "positiveQuantity": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\+?([0-9]+(\\.[0-9]+)?|\\.[0-9]+)([eE][+-]?[0-9]+|n|u|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$",
+      "not": {
+        "pattern": "^\\+?0*(\\.0*)?([eE][+-]?[0-9]+|n|u|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$"
+      }
+    },
+    "toleration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "anyOf": [
+            {
+              "const": ""
+            },
+            {
+              "$ref": "#/definitions/labelKey"
+            }
+          ]
+        },
+        "operator": {
+          "enum": [
+            "Equal",
+            "Exists"
+          ]
+        },
+        "value": {
+          "$ref": "#/definitions/labelValue"
+        },
+        "effect": {
+          "enum": [
+            "",
+            "NoSchedule",
+            "PreferNoSchedule",
+            "NoExecute"
+          ]
+        },
+        "tolerationSeconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "operator": {
+                "const": "Exists"
+              }
+            },
+            "required": [
+              "operator"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "const": ""
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "key"
+            ],
+            "properties": {
+              "key": {
+                "$ref": "#/definitions/labelKey"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "tolerationSeconds"
+            ]
+          },
+          "then": {
+            "required": [
+              "effect"
+            ],
+            "properties": {
+              "effect": {
+                "const": "NoExecute"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
 }

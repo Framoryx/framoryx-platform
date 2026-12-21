@@ -1,5 +1,5 @@
 template:
-  version: 0.1.0
+  version: 0.2.0
 deployment:
   enabled: true
   cluster: hml-1
@@ -10,6 +10,13 @@ image:
   repository: example.invalid/sample-worker
   digest: sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 replicaCount: 1
+nodeSelector:
+  framoryx.io/workload: extraction
+tolerations:
+  - key: framoryx.io/workload
+    operator: Equal
+    value: extraction
+    effect: NoSchedule
 service:
   enabled: false
 configMap:
@@ -20,9 +27,11 @@ resources:
   requests:
     cpu: 500m
     memory: 512Mi
+    ephemeral-storage: 1Gi
   limits:
     memory: 1Gi
+    ephemeral-storage: 2Gi
 scratch:
   mountPath: /tmp
-  sizeLimit: 5Gi
+  sizeLimit: 1Gi
 terminationGracePeriodSeconds: 120

@@ -1,4 +1,5 @@
 import copy
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -16,7 +17,7 @@ HELM = os.environ.get("HELM", "helm")
 def render(values, namespace="example-hml"):
     with tempfile.TemporaryDirectory() as directory:
         config = Path(directory) / "config.yaml"
-        config.write_text(yaml.safe_dump(values))
+        config.write_text(json.dumps(values))
         return subprocess.run(
             [HELM, "template", "sample", str(CHART), "--namespace", namespace, "-f", str(config)],
             capture_output=True, text=True, check=False,
@@ -109,6 +110,109 @@ class WorkloadTests(unittest.TestCase):
                 values = copy.deepcopy(self.api)
                 for key, value in change.items():
                     values[key] = value
+                self.assertNotEqual(render(values).returncode, 0)
+
+    def test_worker_scheduling_and_ephemeral_resources(self):
+        deployment = resources(self.worker)["Deployment"]
+        pod = deployment["spec"]["template"]["spec"]
+        self.assertEqual(pod["nodeSelector"], {"framoryx.io/workload": "extraction"})
+        self.assertEqual(pod["tolerations"], [{
+            "key": "framoryx.io/workload", "operator": "Equal",
+            "value": "extraction", "effect": "NoSchedule",
+        }])
+        self.assertEqual(pod["containers"][0]["resources"]["requests"]["ephemeral-storage"], "1Gi")
+        self.assertEqual(pod["containers"][0]["resources"]["limits"]["ephemeral-storage"], "2Gi")
+        self.assertEqual(pod["volumes"][0]["emptyDir"]["sizeLimit"], "1Gi")
+        self.assertEqual(deployment["spec"]["selector"]["matchLabels"], deployment["spec"]["template"]["metadata"]["labels"])
+
+    def test_optional_scheduling_preserves_api_and_local_defaults(self):
+        for sample in [self.api, self.worker]:
+            values = copy.deepcopy(sample)
+            values.pop("nodeSelector", None)
+            values.pop("tolerations", None)
+            for resource_type in ["requests", "limits"]:
+                values.get("resources", {}).get(resource_type, {}).pop("ephemeral-storage", None)
+            pod = resources(values)["Deployment"]["spec"]["template"]["spec"]
+            self.assertNotIn("nodeSelector", pod)
+            self.assertNotIn("tolerations", pod)
+            self.assertNotIn("ephemeral-storage", pod["containers"][0]["resources"]["requests"])
+            self.assertNotIn("ephemeral-storage", pod["containers"][0]["resources"]["limits"])
+            values.update({"nodeSelector": {}, "tolerations": []})
+            explicit = resources(values)["Deployment"]["spec"]["template"]["spec"]
+            self.assertEqual(pod, explicit)
+            self.assertFalse(pod["automountServiceAccountToken"])
+            self.assertTrue(pod["containers"][0]["securityContext"]["readOnlyRootFilesystem"])
+
+    def test_label_names_and_values_follow_kubernetes_shape(self):
+        valid = [
+            {"key": ""}, {"example.com/key": "a_1.Z-2"},
+            {"Uppercase_Name": "Value"}, {"a" * 63: "v" * 63},
+            {".".join(["a" * 63] * 3 + ["a" * 61]) + "/key": "x"},
+        ]
+        for selector in valid:
+            with self.subTest(selector=selector):
+                values = copy.deepcopy(self.api)
+                values["nodeSelector"] = selector
+                self.assertEqual(resources(values)["Deployment"]["spec"]["template"]["spec"]["nodeSelector"], selector)
+
+        invalid = [
+            {"": "x"}, {"bad key": "x"}, {"UPPER.example/key": "x"},
+            {"a" * 64: "x"}, {"example.com/": "x"}, {"a/b/c": "x"},
+            {"example.com/key": "v" * 64}, {"key": "bad value"}, {"key": 1},
+            {"key": True}, ["key=value"],
+            {".".join(["a" * 63] * 4) + "/key": "x"},
+        ]
+        for selector in invalid:
+            with self.subTest(selector=selector):
+                values = copy.deepcopy(self.api)
+                values["nodeSelector"] = selector
+                self.assertNotEqual(render(values).returncode, 0)
+
+    def test_tolerations_support_exists_and_noexecute(self):
+        valid = [
+            {"operator": "Exists"},
+            {"key": "", "operator": "Exists", "effect": ""},
+            {"key": "example.com/key", "value": "value", "effect": "NoSchedule"},
+            {"key": "example.com/key", "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 0},
+            {"key": "example.com/key", "operator": "Equal", "value": "value", "effect": "NoExecute", "tolerationSeconds": 30},
+        ]
+        for toleration in valid:
+            with self.subTest(toleration=toleration):
+                values = copy.deepcopy(self.api)
+                values["tolerations"] = [toleration]
+                pod = resources(values)["Deployment"]["spec"]["template"]["spec"]
+                self.assertEqual(pod["tolerations"], [toleration])
+
+    def test_invalid_tolerations_are_rejected(self):
+        invalid = [
+            {}, {"key": ""}, {"operator": "Unknown"}, {"operator": "Exists", "value": "x"},
+            {"key": "bad key"}, {"key": "x", "effect": "NO_SCHEDULE"},
+            {"key": "x", "effect": "NoSchedule", "tolerationSeconds": 1},
+            {"operator": "Exists", "tolerationSeconds": 1},
+            {"operator": "Exists", "effect": "NoExecute", "tolerationSeconds": -1},
+            {"operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 1.5},
+            {"operator": "Exists", "effect": "NoExecute", "tolerationSeconds": "1"},
+            {"key": "x", "unexpected": True},
+        ]
+        for toleration in invalid:
+            with self.subTest(toleration=toleration):
+                values = copy.deepcopy(self.api)
+                values["tolerations"] = [toleration]
+                self.assertNotEqual(render(values).returncode, 0)
+
+    def test_ephemeral_storage_quantities_preserve_units(self):
+        for quantity in ["1", "1Gi", "500Mi", "1.5Gi", "1e9"]:
+            with self.subTest(quantity=quantity):
+                values = copy.deepcopy(self.worker)
+                values["resources"]["requests"]["ephemeral-storage"] = quantity
+                values["resources"]["limits"]["ephemeral-storage"] = quantity
+                container = resources(values)["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+                self.assertEqual(container["resources"]["requests"]["ephemeral-storage"], quantity)
+                self.assertEqual(container["resources"]["limits"]["ephemeral-storage"], quantity)
+        for quantity in ["0", "0Gi", "-1Gi", "1GB", 1, True, ""]:
+            with self.subTest(quantity=quantity):
+                values = copy.deepcopy(self.worker)
+                values["resources"]["requests"]["ephemeral-storage"] = quantity
                 self.assertNotEqual(render(values).returncode, 0)
 
     def test_namespace_mismatch_fails(self):
