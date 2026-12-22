@@ -60,9 +60,9 @@ Nesta entrega, empacotamento em OCI/ECR e atualização automática de digest ai
 
 ## Validação nas aplicações
 
-A plataforma oferece o workflow reutilizável .github/workflows/validate-config.yml. Cada aplicação deve chamar uma revisão fixa e fornecer o mesmo SHA em platform-ref. O input config-path usa deploy/config.yaml por padrão. A validação usa o chart dessa revisão, verifica o schema e renderiza a configuração com deployment.enabled=true somente em memória. Nenhum comando apply é executado.
+A plataforma oferece o workflow reutilizável `.github/workflows/validate-config.yml`. Cada aplicação deve chamar uma revisão fixa e fornecer o mesmo SHA em `platform-ref`. O input `config-path` usa `deploy/config.yaml` por padrão. A validação usa o chart dessa revisão, verifica o schema e renderiza a configuração com deployment.enabled=true somente em memória. Nenhum comando apply é executado.
 
-Use scripts/validate-config.py para validar localmente um arquivo externo ao repositório. Esse comando exige Helm no PATH e a dependência Python fixada em scripts/requirements.txt.
+Use `scripts/validate-config.py` para validar localmente um arquivo externo ao repositório. Esse comando exige Helm no PATH e a dependência Python fixada em `scripts/requirements.txt`.
 
 
 ## Agendamento no chart 0.2.0
