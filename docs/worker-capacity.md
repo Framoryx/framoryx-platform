@@ -16,7 +16,7 @@ VPA necessita de instalação e métricas no cluster. Recursos recomendados pode
 
 Escala por CPU simultânea em HPA e VPA precisa de desenho conjunto, porque as alterações de requests influenciam o cálculo de utilização. Para o worker, a fila e a duração dos jobs são sinais adicionais a avaliar para escala horizontal.
 
-A configuração desta entrega não instala VPA, Karpenter ou Cluster Autoscaler. O grupo de extração começa sem nós. O chart0.2.0 permite declarar nodeSelector e tolerations para esse grupo; sua capacidade precisa ser aumentada antes de habilitar o workload. Alterações de tipo de instância, disco e rollout podem substituir nós e interromper execuções.
+A configuração desta entrega não instala KEDA, VPA, Karpenter ou Cluster Autoscaler. O grupo de extração começa sem nós. O chart0.2.0 permite declarar nodeSelector e tolerations para esse grupo; sua capacidade precisa ser aumentada antes de habilitar o workload. Alterações de tipo de instância, disco e rollout podem substituir nós e interromper execuções.
 
 ## Critérios de validação
 
@@ -26,7 +26,7 @@ A configuração desta entrega não instala VPA, Karpenter ou Cluster Autoscaler
 - Encerramento e recuperação após substituir pod ou nó.
 - Custo estimado por hora e por conjunto de extrações.
 
-O perfil local usa arquivos temporários do pod. Aumentar recursos não muda sua durabilidade. O uso de S3 e a recuperação coordenada continuam necessários para o fluxo de homologação completo.
+O perfil local usa arquivos temporários do pod. Aumentar recursos não muda sua durabilidade. A recuperação coordenada e ACK após desfecho durável já têm prova técnica local no repositório da aplicação. Para HML, ainda faltam integração S3/Amazon MQ e comprovação de recuperação diante de perda real de pod/nó, com capacidade e timeouts compatíveis.
 
 ## Referências
 
