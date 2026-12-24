@@ -8,7 +8,7 @@ Este material prepara a configuração do controlador. A integração ainda prec
 
 O ApplicationSet consulta a branch padrão dos repositórios da organização Framoryx. Um repositório participa quando possui o topic exato `framoryx-deploy` e o arquivo `deploy/config.yaml` nessa branch. Atribuir o topic deve ficar sob controle dos responsáveis pela plataforma. Não é necessário adicionar o nome do repositório neste projeto.
 
-O gerador SCM fornece URL, nome e branch; o gerador Git lê o arquivo dessa aplicação. O template combina dois sources: o chart compartilhado deste repositório e os values da aplicação. A versão `template.version` seleciona uma tag `workload-<versão>` da plataforma. A tag precisa existir e ser protegida contra alterações antes da adesão de uma aplicação. A tag `workload-0.1.0` ainda não foi publicada nesta entrega.
+O gerador SCM fornece URL, nome e branch; o gerador Git lê o arquivo dessa aplicação. O template combina dois sources: o chart compartilhado deste repositório e os values da aplicação. A versão `template.version` seleciona uma tag `workload-<versão>` da plataforma. A tag precisa existir e ser protegida contra alterações antes da adesão de uma aplicação. O chart atual é 0.2.0; configurações ainda em 0.1.0 precisam da revisão compatível. As tags de release precisam ser publicadas e protegidas na etapa de adesão; não se deve assumir sua existência a partir de `Chart.yaml`.
 
 A branch padrão é a origem efetiva de HML neste primeiro recorte. Alterar configurações em uma branch de feature permite validação na CI, mas não altera o estado observado pelo ApplicationSet. A promoção para produção terá um fluxo próprio antes de ser habilitada.
 
@@ -46,3 +46,28 @@ A sincronização é manual nesta entrega. Não há auto-sync, auto-prune ou Cre
 - [Matrix generator](https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/Generators-Matrix/)
 - [Applications com múltiplas origens](https://argo-cd.readthedocs.io/en/stable/user-guide/multiple_sources/)
 - [Permissões de projetos](https://argo-cd.readthedocs.io/en/stable/user-guide/projects/)
+
+
+## Fluxo de mudança e promoção
+
+```mermaid
+sequenceDiagram
+    participant A as Repositório da aplicação
+    participant C as CI
+    participant P as Plataforma versionada
+    participant E as ECR futuro
+    participant G as Argo CD futuro
+    participant K as EKS futuro
+    A->>C: Alteração de config ou imagem
+    C->>P: Obter revisão fixa do chart e schema
+    C->>C: Validar e renderizar sem apply
+    Note over C,E: Publicação e PR de digest ainda pendentes
+    C-->>E: Fluxo futuro de publicação da imagem validada
+    Note over A,G: Bootstrap e permissões ainda pendentes
+    G-->>A: Descobrir topic e arquivo na branch padrão
+    G-->>A: Fixar SHA da configuração e values
+    G-->>P: Ler chart pela tag da versão escolhida
+    G-->>K: Sincronizar manualmente após revisão do diff
+```
+
+O diagrama apresenta o contrato pretendido, não uma pipeline de deploy já executável. A CI atual valida/renderiza e empacota o chart, mas não publica imagens, não abre PR de digest e não instala Argo CD. Promover código entre branches também não altera a origem de HML: o gerador usa a branch padrão e os destinos permitidos pelo AppProject.
