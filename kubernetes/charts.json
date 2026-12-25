@@ -1,0 +1,32 @@
+{
+  "tools": {
+    "helm": {
+      "version": "3.19.0",
+      "url": "https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz",
+      "sha256": "a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496",
+      "member": "linux-amd64/helm"
+    },
+    "kubectl": {
+      "version": "1.36.1",
+      "url": "https://dl.k8s.io/release/v1.36.1/bin/linux/amd64/kubectl",
+      "sha256": "629d3f410e09bf49b64ae7079f7f0bda1191efed311f7d37fdbab0ad5b0ec2b7"
+    }
+  },
+  "artifacts": {
+    "argo-cd": {
+      "version": "10.20.14",
+      "appVersion": "v3.6.7",
+      "url": "https://github.com/argoproj/argo-helm/releases/download/argo-cd-10.20.14/argo-cd-10.20.14.tgz",
+      "sha256": "7968492da54e6185dfcdb87d51b15cea29b8a07025e263111d20bc77a2e5fb43"
+    },
+    "metrics-server": {
+      "version": "0.9.2",
+      "url": "https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.9.2/components.yaml",
+      "sha256": "2c8b89d78dadd8e0b73c8d00a684d5e5e067f622616ef0f6af9b0278638cf504"
+    }
+  },
+  "workloadTemplateVersions": [
+    "0.1.0",
+    "0.2.0"
+  ]
+}
