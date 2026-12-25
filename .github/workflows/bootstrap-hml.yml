@@ -1,0 +1,93 @@
+name: Bootstrap inicial da plataforma HML
+'on':
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Digite APLICAR HML para criar ou atualizar a foundation AWS
+        required: true
+        type: string
+      cluster_count:
+        description: Quantidade de clusters a validar na configuração
+        type: string
+        default: '1'
+permissions:
+  contents: read
+concurrency:
+  group: framoryx-hml-platform
+  cancel-in-progress: false
+env:
+  AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  FRAMORYX_HML_CONFIG_JSON: ${{ vars.FRAMORYX_HML_CONFIG_JSON }}
+  GRAFANA_CLOUD_OTLP_URL: ${{ vars.GRAFANA_CLOUD_OTLP_URL }}
+  GRAFANA_CLOUD_OTLP_INSTANCE_ID: ${{ vars.GRAFANA_CLOUD_OTLP_INSTANCE_ID }}
+  GRAFANA_CLOUD_STACK_URL: ${{ vars.GRAFANA_CLOUD_STACK_URL }}
+  GRAFANA_CLOUD_METRICS_DATASOURCE_UID: ${{ vars.GRAFANA_CLOUD_METRICS_DATASOURCE_UID }}
+  GRAFANA_CLOUD_LOGS_DATASOURCE_UID: ${{ vars.GRAFANA_CLOUD_LOGS_DATASOURCE_UID }}
+  GRAFANA_CLOUD_TRACES_DATASOURCE_UID: ${{ vars.GRAFANA_CLOUD_TRACES_DATASOURCE_UID }}
+  AWS_EC2_METADATA_DISABLED: 'true'
+  PYTHONDONTWRITEBYTECODE: '1'
+  HML_CONFIRMATION: ${{ inputs.confirmation }}
+  HML_OPERATION: apply
+jobs:
+  configuration:
+    name: Validar configuração para o bootstrap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - name: Obter revisão imutável do código
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: &id001
+        persist-credentials: false
+        fetch-depth: 0
+    - name: Preparar Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with: &id002
+        python-version: '3.12'
+    - name: Validar entradas sem acesso à AWS
+      env:
+        CLUSTER_COUNT: ${{ inputs.cluster_count }}
+      run: python3 scripts/cloud.py check --cluster-count "$CLUSTER_COUNT"
+    if: github.ref == 'refs/heads/main'
+  foundation:
+    name: Criar backend persistente e roles OIDC
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+    - name: Obter revisão imutável do código
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: *id001
+    - name: Preparar Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with: *id002
+    - name: Autenticar somente o bootstrap inicial
+      uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+      with:
+        aws-access-key-id: ${{ secrets.AWS_BOOTSTRAP_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_BOOTSTRAP_SECRET_ACCESS_KEY }}
+        aws-session-token: ${{ secrets.AWS_BOOTSTRAP_SESSION_TOKEN }}
+        aws-region: ${{ env.AWS_REGION }}
+        allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+        mask-aws-account-id: true
+    - name: Persistir a foundation no CloudFormation
+      env:
+        CLUSTER_COUNT: ${{ inputs.cluster_count }}
+      run: python3 scripts/cloud.py seed --cluster-count "$CLUSTER_COUNT" --confirmation "$HML_CONFIRMATION"
+    needs:
+    - configuration
+  chart-releases:
+    name: Publicar referências imutáveis dos charts aprovados
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - name: Obter histórico para validar versões dos charts
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: true
+    - name: Publicar tags sem sobrescrever versões
+      run: python3 scripts/release-workload.py
+    needs:
+    - foundation
+    permissions:
+      contents: write

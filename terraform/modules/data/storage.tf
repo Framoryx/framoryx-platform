@@ -1,3 +1,10 @@
+resource "aws_kms_key" "objects" {
+  description             = "Criptografia dos arquivos originais e ZIPs de ${var.name}"
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
+  tags                    = var.tags
+}
+
 resource "aws_s3_bucket" "objects" {
   for_each = var.s3_bucket_names
 
@@ -39,8 +46,10 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "objects" {
 
   bucket = each.value.id
   rule {
+    bucket_key_enabled = true
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.objects.arn
     }
   }
 }

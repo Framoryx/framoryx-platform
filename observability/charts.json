@@ -1,0 +1,7 @@
+{
+  "k8s-monitoring": {
+    "version": "4.6.4",
+    "url": "https://github.com/grafana/helm-charts/releases/download/k8s-monitoring-4.6.4/k8s-monitoring-4.6.4.tgz",
+    "sha256": "6e0b84156397f6ae4a133da3cb3815f479196a6113c840aa5d0eab638598e9f7"
+  }
+}

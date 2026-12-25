@@ -1,0 +1,34 @@
+[
+  {
+    "ParameterKey": "ProjectPrefix",
+    "ParameterValue": "framoryx-hml"
+  },
+  {
+    "ParameterKey": "StateBucketName",
+    "ParameterValue": "framoryx-hml-fixture-state"
+  },
+  {
+    "ParameterKey": "ArtifactBucketName",
+    "ParameterValue": "framoryx-hml-fixture-delivery"
+  },
+  {
+    "ParameterKey": "GitHubOwner",
+    "ParameterValue": "Framoryx"
+  },
+  {
+    "ParameterKey": "GitHubOwnerId",
+    "ParameterValue": "123456"
+  },
+  {
+    "ParameterKey": "GitHubRepository",
+    "ParameterValue": "framoryx-platform"
+  },
+  {
+    "ParameterKey": "GitHubRepositoryId",
+    "ParameterValue": "789012"
+  },
+  {
+    "ParameterKey": "ExistingOidcProviderArn",
+    "ParameterValue": ""
+  }
+]

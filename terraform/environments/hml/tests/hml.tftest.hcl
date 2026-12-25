@@ -22,6 +22,7 @@ mock_provider "aws" {
   mock_resource "aws_eks_cluster" {
     defaults = {
       arn                   = "arn:aws:eks:us-east-1:123456789012:cluster/mock"
+      endpoint              = "https://test.us-east-1.eks.amazonaws.com"
       certificate_authority = [{ data = "bW9jay1jYQ==" }]
       vpc_config = {
         cluster_security_group_id = "sg-0123456789abcdef0"
@@ -136,5 +137,30 @@ run "cluster_inventory_can_expand_without_changing_existing_names" {
   assert {
     condition     = output.clusters["hml-1"].name != output.clusters["hml-2"].name
     error_message = "Cada cluster precisa de identidade independente no ambiente."
+  }
+}
+
+
+run "delivery_bootstrap_and_workload_identity_are_composed" {
+  command = plan
+  variables {
+    delivery_artifact_bucket  = "framoryx-hml-123456789012-us-east-1-delivery"
+    delivery_artifact_key_arn = "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012"
+    workload_identities = {
+      example = {
+        cluster         = "hml-1"
+        namespace       = "framoryx-hml"
+        service_account = "example"
+        s3_permissions  = { "framoryx-test-originals" = { read = true } }
+      }
+    }
+  }
+  assert {
+    condition     = output.bootstrap.project_name == "framoryx-hml-bootstrap"
+    error_message = "O executor deve ser provisionado no ambiente quando o bucket de entrega está configurado."
+  }
+  assert {
+    condition     = keys(output.workload_roles) == ["example"]
+    error_message = "As identidades devem vir da entrada de workloads, sem catálogo fixo."
   }
 }

@@ -1,0 +1,70 @@
+crds:
+  install: true
+  keep: true
+dex:
+  enabled: false
+notifications:
+  enabled: false
+configs:
+  cm:
+    admin.enabled: false
+    exec.enabled: false
+    statusbadge.enabled: false
+    users.anonymous.enabled: false
+  params:
+    server.insecure: false
+    applicationsetcontroller.policy: create-update
+    applicationsetcontroller.enable.policy.override: false
+    applicationsetcontroller.enable.scm.providers: true
+    applicationsetcontroller.allowed.scm.providers: https://api.github.com
+    applicationsetcontroller.enable.tokenref.strict.mode: true
+  rbac:
+    policy.default: ''
+controller:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: '1'
+      memory: 1Gi
+repoServer:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+server:
+  replicas: 1
+  service:
+    type: ClusterIP
+  ingress:
+    enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+applicationSet:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+redis:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi

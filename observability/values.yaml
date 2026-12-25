@@ -1,0 +1,129 @@
+cluster:
+  name: ${CLUSTER_NAME}
+destinations:
+  grafanaCloud:
+    type: otlp
+    protocol: http
+    url: ${GRAFANA_CLOUD_OTLP_URL}
+    auth:
+      type: basic
+      usernameFrom: sys.env("GRAFANA_CLOUD_INSTANCE_ID")
+      passwordFrom: sys.env("GRAFANA_CLOUD_TOKEN")
+    extraResourceAttributes:
+      deployment.environment.name: hml
+clusterMetrics:
+  enabled: true
+  collector: collector
+hostMetrics:
+  enabled: true
+  collector: collector
+clusterEvents:
+  enabled: true
+  collector: collector
+podLogsViaKubernetesApi:
+  enabled: true
+  collector: collector
+applicationObservability:
+  enabled: true
+  collector: collector
+  receivers:
+    otlp:
+      grpc:
+        enabled: false
+      http:
+        enabled: true
+collectors:
+  collector:
+    presets: [singleton]
+    alloy:
+      extraPorts:
+        - name: otlp-http
+          port: 4318
+          targetPort: 4318
+          protocol: TCP
+          appProtocol: http
+      extraEnv:
+        - name: GRAFANA_CLOUD_INSTANCE_ID
+          valueFrom:
+            secretKeyRef:
+              name: grafana-cloud
+              key: instance-id
+        - name: GRAFANA_CLOUD_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: grafana-cloud
+              key: token
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        capabilities:
+          add: []
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault
+      podSecurityContext:
+        runAsNonRoot: true
+        fsGroup: 65532
+      mounts:
+        varlog: false
+        dockercontainers: false
+        extra:
+          - name: temporary
+            mountPath: /tmp
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: '1'
+          memory: 768Mi
+    configReloader:
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+    controller:
+      volumes:
+        extra:
+          - name: temporary
+            emptyDir:
+              sizeLimit: 512Mi
+    service:
+      enabled: false
+      type: ClusterIP
+    extraService:
+      enabled: true
+      fullname: framoryx-otlp
+telemetryServices:
+  kube-state-metrics:
+    deploy: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+  node-exporter:
+    deploy: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 128Mi
+alloy-operator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi

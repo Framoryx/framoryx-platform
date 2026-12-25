@@ -1,0 +1,1908 @@
+{
+ "AWSTemplateFormatVersion": "2010-09-09",
+ "Description": "Foundation HML: estado protegido, artefatos privados e roles OIDC de entrega.",
+ "Parameters": {
+  "ProjectPrefix": {
+   "Type": "String",
+   "Default": "framoryx-hml",
+   "MinLength": 2,
+   "MaxLength": 20,
+   "AllowedPattern": "^[a-z][a-z0-9-]{1,19}$"
+  },
+  "StateBucketName": {
+   "Type": "String",
+   "MinLength": 3,
+   "MaxLength": 63,
+   "AllowedPattern": "^(?!.*[.][.])[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  },
+  "ArtifactBucketName": {
+   "Type": "String",
+   "MinLength": 3,
+   "MaxLength": 63,
+   "AllowedPattern": "^(?!.*[.][.])[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  },
+  "GitHubOwner": {
+   "Type": "String",
+   "AllowedPattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"
+  },
+  "GitHubOwnerId": {
+   "Type": "String",
+   "AllowedPattern": "^[0-9]+$"
+  },
+  "GitHubRepository": {
+   "Type": "String",
+   "AllowedPattern": "^[A-Za-z0-9_.-]{1,100}$"
+  },
+  "GitHubRepositoryId": {
+   "Type": "String",
+   "AllowedPattern": "^[0-9]+$"
+  },
+  "ExistingOidcProviderArn": {
+   "Type": "String",
+   "Default": "",
+   "AllowedPattern": "^$|^arn:aws:iam::[0-9]{12}:oidc-provider/token[.]actions[.]githubusercontent[.]com$"
+  }
+ },
+ "Rules": {
+  "SeparateBuckets": {
+   "Assertions": [
+    {
+     "Assert": {
+      "Fn::Not": [
+       {
+        "Fn::Equals": [
+         {
+          "Ref": "StateBucketName"
+         },
+         {
+          "Ref": "ArtifactBucketName"
+         }
+        ]
+       }
+      ]
+     },
+     "AssertDescription": "Os buckets de estado e artefatos devem ser distintos."
+    }
+   ]
+  }
+ },
+ "Conditions": {
+  "CreateOidcProvider": {
+   "Fn::Equals": [
+    {
+     "Ref": "ExistingOidcProviderArn"
+    },
+    ""
+   ]
+  }
+ },
+ "Resources": {
+  "StateKey": {
+   "Type": "AWS::KMS::Key",
+   "DeletionPolicy": "Retain",
+   "UpdateReplacePolicy": "Retain",
+   "Properties": {
+    "Description": "Estado Terraform HML",
+    "EnableKeyRotation": true,
+    "PendingWindowInDays": 30,
+    "KeyPolicy": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "AccountAdministration",
+       "Effect": "Allow",
+       "Principal": {
+        "AWS": {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+        }
+       },
+       "Action": "kms:*",
+       "Resource": "*"
+      }
+     ]
+    },
+    "Tags": [
+     {
+      "Key": "Project",
+      "Value": "Framoryx"
+     },
+     {
+      "Key": "Environment",
+      "Value": "hml"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "CloudFormation"
+     }
+    ]
+   }
+  },
+  "StateKeyAlias": {
+   "Type": "AWS::KMS::Alias",
+   "Properties": {
+    "AliasName": {
+     "Fn::Sub": "alias/${ProjectPrefix}-state"
+    },
+    "TargetKeyId": {
+     "Ref": "StateKey"
+    }
+   }
+  },
+  "ArtifactKey": {
+   "Type": "AWS::KMS::Key",
+   "DeletionPolicy": "Retain",
+   "UpdateReplacePolicy": "Retain",
+   "Properties": {
+    "Description": "Artefatos privados de entrega HML",
+    "EnableKeyRotation": true,
+    "PendingWindowInDays": 30,
+    "KeyPolicy": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "AccountAdministration",
+       "Effect": "Allow",
+       "Principal": {
+        "AWS": {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+        }
+       },
+       "Action": "kms:*",
+       "Resource": "*"
+      }
+     ]
+    },
+    "Tags": [
+     {
+      "Key": "Project",
+      "Value": "Framoryx"
+     },
+     {
+      "Key": "Environment",
+      "Value": "hml"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "CloudFormation"
+     }
+    ]
+   }
+  },
+  "ArtifactKeyAlias": {
+   "Type": "AWS::KMS::Alias",
+   "Properties": {
+    "AliasName": {
+     "Fn::Sub": "alias/${ProjectPrefix}-artifacts"
+    },
+    "TargetKeyId": {
+     "Ref": "ArtifactKey"
+    }
+   }
+  },
+  "StateBucket": {
+   "Type": "AWS::S3::Bucket",
+   "DeletionPolicy": "Retain",
+   "UpdateReplacePolicy": "Retain",
+   "Properties": {
+    "BucketName": {
+     "Ref": "StateBucketName"
+    },
+    "VersioningConfiguration": {
+     "Status": "Enabled"
+    },
+    "BucketEncryption": {
+     "ServerSideEncryptionConfiguration": [
+      {
+       "ServerSideEncryptionByDefault": {
+        "SSEAlgorithm": "aws:kms",
+        "KMSMasterKeyID": {
+         "Fn::GetAtt": [
+          "StateKey",
+          "Arn"
+         ]
+        }
+       },
+       "BucketKeyEnabled": true
+      }
+     ]
+    },
+    "PublicAccessBlockConfiguration": {
+     "BlockPublicAcls": true,
+     "BlockPublicPolicy": true,
+     "IgnorePublicAcls": true,
+     "RestrictPublicBuckets": true
+    },
+    "OwnershipControls": {
+     "Rules": [
+      {
+       "ObjectOwnership": "BucketOwnerEnforced"
+      }
+     ]
+    },
+    "Tags": [
+     {
+      "Key": "Project",
+      "Value": "Framoryx"
+     },
+     {
+      "Key": "Environment",
+      "Value": "hml"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "CloudFormation"
+     }
+    ]
+   }
+  },
+  "StateBucketPolicy": {
+   "Type": "AWS::S3::BucketPolicy",
+   "Properties": {
+    "Bucket": {
+     "Ref": "StateBucket"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "DenyInsecureTransport",
+       "Effect": "Deny",
+       "Principal": "*",
+       "Action": "s3:*",
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "StateBucket",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::Sub": "${StateBucket.Arn}/*"
+        }
+       ],
+       "Condition": {
+        "Bool": {
+         "aws:SecureTransport": "false"
+        }
+       }
+      },
+      {
+       "Sid": "DenyWrongEncryptionKey",
+       "Effect": "Deny",
+       "Principal": "*",
+       "Action": "s3:PutObject",
+       "Resource": {
+        "Fn::Sub": "${StateBucket.Arn}/*"
+       },
+       "Condition": {
+        "Null": {
+         "s3:x-amz-server-side-encryption-aws-kms-key-id": "false"
+        },
+        "StringNotEquals": {
+         "s3:x-amz-server-side-encryption-aws-kms-key-id": {
+          "Fn::GetAtt": [
+           "StateKey",
+           "Arn"
+          ]
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "ArtifactBucket": {
+   "Type": "AWS::S3::Bucket",
+   "DeletionPolicy": "Retain",
+   "UpdateReplacePolicy": "Retain",
+   "Properties": {
+    "BucketName": {
+     "Ref": "ArtifactBucketName"
+    },
+    "VersioningConfiguration": {
+     "Status": "Enabled"
+    },
+    "BucketEncryption": {
+     "ServerSideEncryptionConfiguration": [
+      {
+       "ServerSideEncryptionByDefault": {
+        "SSEAlgorithm": "aws:kms",
+        "KMSMasterKeyID": {
+         "Fn::GetAtt": [
+          "ArtifactKey",
+          "Arn"
+         ]
+        }
+       },
+       "BucketKeyEnabled": true
+      }
+     ]
+    },
+    "PublicAccessBlockConfiguration": {
+     "BlockPublicAcls": true,
+     "BlockPublicPolicy": true,
+     "IgnorePublicAcls": true,
+     "RestrictPublicBuckets": true
+    },
+    "OwnershipControls": {
+     "Rules": [
+      {
+       "ObjectOwnership": "BucketOwnerEnforced"
+      }
+     ]
+    },
+    "Tags": [
+     {
+      "Key": "Project",
+      "Value": "Framoryx"
+     },
+     {
+      "Key": "Environment",
+      "Value": "hml"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "CloudFormation"
+     }
+    ],
+    "LifecycleConfiguration": {
+     "Rules": [
+      {
+       "Id": "ExpireDeliveryArtifacts",
+       "Status": "Enabled",
+       "ExpirationInDays": 7,
+       "NoncurrentVersionExpiration": {
+        "NoncurrentDays": 7
+       },
+       "AbortIncompleteMultipartUpload": {
+        "DaysAfterInitiation": 1
+       },
+       "Prefix": "plans/"
+      },
+      {
+       "Id": "ExpireBootstrapArtifacts",
+       "Status": "Enabled",
+       "ExpirationInDays": 7,
+       "NoncurrentVersionExpiration": {
+        "NoncurrentDays": 7
+       },
+       "AbortIncompleteMultipartUpload": {
+        "DaysAfterInitiation": 1
+       },
+       "Prefix": "bootstrap/"
+      },
+      {
+       "Id": "RemoveExpiredMarkers",
+       "Status": "Enabled",
+       "ExpiredObjectDeleteMarker": true
+      }
+     ]
+    }
+   }
+  },
+  "ArtifactBucketPolicy": {
+   "Type": "AWS::S3::BucketPolicy",
+   "Properties": {
+    "Bucket": {
+     "Ref": "ArtifactBucket"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "DenyInsecureTransport",
+       "Effect": "Deny",
+       "Principal": "*",
+       "Action": "s3:*",
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "ArtifactBucket",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::Sub": "${ArtifactBucket.Arn}/*"
+        }
+       ],
+       "Condition": {
+        "Bool": {
+         "aws:SecureTransport": "false"
+        }
+       }
+      },
+      {
+       "Sid": "DenyWrongEncryptionKey",
+       "Effect": "Deny",
+       "Principal": "*",
+       "Action": "s3:PutObject",
+       "Resource": {
+        "Fn::Sub": "${ArtifactBucket.Arn}/*"
+       },
+       "Condition": {
+        "Null": {
+         "s3:x-amz-server-side-encryption-aws-kms-key-id": "false"
+        },
+        "StringNotEquals": {
+         "s3:x-amz-server-side-encryption-aws-kms-key-id": {
+          "Fn::GetAtt": [
+           "ArtifactKey",
+           "Arn"
+          ]
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "GitHubOidc": {
+   "Type": "AWS::IAM::OIDCProvider",
+   "Condition": "CreateOidcProvider",
+   "DeletionPolicy": "Retain",
+   "UpdateReplacePolicy": "Retain",
+   "Properties": {
+    "Url": "https://token.actions.githubusercontent.com",
+    "ClientIdList": [
+     "sts.amazonaws.com"
+    ],
+    "Tags": [
+     {
+      "Key": "Project",
+      "Value": "Framoryx"
+     },
+     {
+      "Key": "Environment",
+      "Value": "hml"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "CloudFormation"
+     }
+    ]
+   }
+  },
+  "RegionalReadPolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Sub": "${ProjectPrefix}-foundation-regional-read"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "Ec2Metadata",
+       "Effect": "Allow",
+       "Action": [
+        "ec2:DescribeAccountAttributes",
+        "ec2:DescribeAddresses",
+        "ec2:DescribeAvailabilityZones",
+        "ec2:DescribeDhcpOptions",
+        "ec2:DescribeImages",
+        "ec2:DescribeInstanceTypes",
+        "ec2:DescribeInstances",
+        "ec2:DescribeInternetGateways",
+        "ec2:DescribeLaunchTemplates",
+        "ec2:DescribeLaunchTemplateVersions",
+        "ec2:DescribeNatGateways",
+        "ec2:DescribeNetworkInterfaces",
+        "ec2:DescribeRouteTables",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSecurityGroupRules",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeTags",
+        "ec2:DescribeVolumes",
+        "ec2:DescribeVpcs",
+        "ec2:DescribeVpcAttribute"
+       ],
+       "Resource": "*",
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "EksMetadata",
+       "Effect": "Allow",
+       "Action": [
+        "eks:DescribeCluster",
+        "eks:DescribeNodegroup",
+        "eks:DescribeUpdate",
+        "eks:DescribeAccessEntry",
+        "eks:DescribeAddon",
+        "eks:DescribeAddonVersions",
+        "eks:DescribePodIdentityAssociation",
+        "eks:ListClusters",
+        "eks:ListNodegroups",
+        "eks:ListAccessEntries",
+        "eks:ListAssociatedAccessPolicies",
+        "eks:ListAccessPolicies",
+        "eks:ListTagsForResource",
+        "eks:ListAddons",
+        "eks:ListPodIdentityAssociations",
+        "eks:DescribeClusterVersions"
+       ],
+       "Resource": "*",
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "DataMetadata",
+       "Effect": "Allow",
+       "Action": [
+        "rds:DescribeDBInstances",
+        "rds:DescribeDBSubnetGroups",
+        "rds:DescribeDBEngineVersions",
+        "rds:DescribeOrderableDBInstanceOptions",
+        "rds:DescribeDBSnapshots",
+        "rds:ListTagsForResource",
+        "mq:DescribeBroker",
+        "mq:DescribeBrokerEngineTypes",
+        "mq:DescribeBrokerInstanceOptions",
+        "mq:ListBrokers",
+        "mq:ListTags",
+        "ecr:DescribeRepositories",
+        "ecr:GetLifecyclePolicy",
+        "ecr:GetRepositoryPolicy",
+        "ecr:ListTagsForResource",
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:GetResourcePolicy",
+        "secretsmanager:ListSecretVersionIds",
+        "codebuild:BatchGetProjects",
+        "codebuild:ListProjects",
+        "logs:DescribeLogGroups",
+        "logs:ListTagsForResource",
+        "kms:ListAliases",
+        "kms:ListKeys"
+       ],
+       "Resource": "*",
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "GlobalReadPolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Sub": "${ProjectPrefix}-foundation-global-read"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "ReadProjectIdentity",
+       "Effect": "Allow",
+       "Action": [
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListInstanceProfilesForRole",
+        "iam:ListRoleTags"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectPrefix}-*"
+       }
+      },
+      {
+       "Sid": "ReadManagedPolicyMetadata",
+       "Effect": "Allow",
+       "Action": [
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion",
+        "iam:ListPolicyVersions",
+        "iam:ListPolicyTags",
+        "iam:ListEntitiesForPolicy"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ProjectPrefix}-*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/*"
+        }
+       ]
+      },
+      {
+       "Sid": "ReadBucketMetadata",
+       "Effect": "Allow",
+       "Action": [
+        "s3:GetBucketLocation",
+        "s3:GetBucketVersioning",
+        "s3:GetBucketPolicy",
+        "s3:GetBucketPublicAccessBlock",
+        "s3:GetBucketOwnershipControls",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetLifecycleConfiguration",
+        "s3:GetBucketTagging",
+        "s3:ListBucket",
+        "s3:GetBucketAcl",
+        "s3:GetBucketCORS",
+        "s3:GetBucketLogging",
+        "s3:GetBucketWebsite",
+        "s3:GetAccelerateConfiguration",
+        "s3:GetReplicationConfiguration",
+        "s3:GetBucketRequestPayment",
+        "s3:GetBucketObjectLockConfiguration",
+        "s3:GetBucketNotification"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:s3:::${ProjectPrefix}-${AWS::AccountId}-${AWS::Region}-*"
+       }
+      },
+      {
+       "Sid": "ReadAccountMetadata",
+       "Effect": "Allow",
+       "Action": [
+        "sts:GetCallerIdentity",
+        "iam:ListRoles"
+       ],
+       "Resource": "*"
+      },
+      {
+       "Sid": "ReadProjectKeyMetadata",
+       "Effect": "Allow",
+       "Action": [
+        "kms:DescribeKey",
+        "kms:GetKeyPolicy",
+        "kms:GetKeyRotationStatus",
+        "kms:ListResourceTags"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+       },
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "ReadFoundationOutputs",
+       "Effect": "Allow",
+       "Action": [
+        "cloudformation:DescribeStacks"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${ProjectPrefix}-foundation/*"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "PlanBackendPolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Sub": "${ProjectPrefix}-foundation-backend-plan"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "ReadBackendBucket",
+       "Effect": "Allow",
+       "Action": [
+        "s3:GetBucketLocation",
+        "s3:ListBucket"
+       ],
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "StateBucket",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::GetAtt": [
+          "ArtifactBucket",
+          "Arn"
+         ]
+        }
+       ]
+      },
+      {
+       "Sid": "TerraformState",
+       "Effect": "Allow",
+       "Action": [
+        "s3:GetObject"
+       ],
+       "Resource": {
+        "Fn::Sub": "${StateBucket.Arn}/hml/terraform.tfstate"
+       }
+      },
+      {
+       "Sid": "TerraformLock",
+       "Effect": "Allow",
+       "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+       ],
+       "Resource": {
+        "Fn::Sub": "${StateBucket.Arn}/hml/terraform.tfstate.tflock"
+       }
+      },
+      {
+       "Sid": "DeliveryArtifacts",
+       "Effect": "Allow",
+       "Action": [
+        "s3:GetObject",
+        "s3:GetObjectVersion",
+        "s3:PutObject"
+       ],
+       "Resource": {
+        "Fn::Sub": "${ArtifactBucket.Arn}/plans/*"
+       }
+      },
+      {
+       "Sid": "BackendEncryption",
+       "Effect": "Allow",
+       "Action": [
+        "kms:Encrypt",
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:DescribeKey"
+       ],
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "StateKey",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::GetAtt": [
+          "ArtifactKey",
+          "Arn"
+         ]
+        }
+       ],
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "ProtectFoundationIdentity",
+       "Effect": "Deny",
+       "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:UpdateRole",
+        "iam:UpdateRoleDescription",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:PutRolePermissionsBoundary",
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:PassRole",
+        "iam:CreatePolicy",
+        "iam:DeletePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:TagPolicy",
+        "iam:UntagPolicy"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectPrefix}-foundation-plan"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectPrefix}-foundation-apply"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ProjectPrefix}-foundation-*"
+        }
+       ]
+      },
+      {
+       "Sid": "ProtectFoundationBuckets",
+       "Effect": "Deny",
+       "Action": [
+        "s3:DeleteBucket",
+        "s3:PutBucketPolicy",
+        "s3:DeleteBucketPolicy",
+        "s3:PutBucketVersioning",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketAcl",
+        "s3:PutBucketTagging"
+       ],
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "StateBucket",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::GetAtt": [
+          "ArtifactBucket",
+          "Arn"
+         ]
+        }
+       ]
+      },
+      {
+       "Sid": "ProtectFoundationKeys",
+       "Effect": "Deny",
+       "Action": [
+        "kms:DisableKey",
+        "kms:ScheduleKeyDeletion",
+        "kms:PutKeyPolicy",
+        "kms:DisableKeyRotation",
+        "kms:TagResource",
+        "kms:UntagResource",
+        "kms:CreateGrant",
+        "kms:RevokeGrant"
+       ],
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "StateKey",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::GetAtt": [
+          "ArtifactKey",
+          "Arn"
+         ]
+        }
+       ]
+      },
+      {
+       "Sid": "ProtectStateHistory",
+       "Effect": "Deny",
+       "Action": [
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion"
+       ],
+       "Resource": {
+        "Fn::Sub": "${StateBucket.Arn}/hml/terraform.tfstate"
+       }
+      },
+      {
+       "Sid": "ProtectFoundationAliases",
+       "Effect": "Deny",
+       "Action": [
+        "kms:CreateAlias",
+        "kms:UpdateAlias",
+        "kms:DeleteAlias"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/${ProjectPrefix}-state"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/${ProjectPrefix}-artifacts"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "ApplyBackendPolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Sub": "${ProjectPrefix}-foundation-backend-apply"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "ReadBackendBucket",
+       "Effect": "Allow",
+       "Action": [
+        "s3:GetBucketLocation",
+        "s3:ListBucket"
+       ],
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "StateBucket",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::GetAtt": [
+          "ArtifactBucket",
+          "Arn"
+         ]
+        }
+       ]
+      },
+      {
+       "Sid": "TerraformState",
+       "Effect": "Allow",
+       "Action": [
+        "s3:GetObject",
+        "s3:PutObject"
+       ],
+       "Resource": {
+        "Fn::Sub": "${StateBucket.Arn}/hml/terraform.tfstate"
+       }
+      },
+      {
+       "Sid": "TerraformLock",
+       "Effect": "Allow",
+       "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+       ],
+       "Resource": {
+        "Fn::Sub": "${StateBucket.Arn}/hml/terraform.tfstate.tflock"
+       }
+      },
+      {
+       "Sid": "DeliveryArtifacts",
+       "Effect": "Allow",
+       "Action": [
+        "s3:GetObject",
+        "s3:GetObjectVersion",
+        "s3:PutObject",
+        "s3:DeleteObject"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "${ArtifactBucket.Arn}/plans/*"
+        },
+        {
+         "Fn::Sub": "${ArtifactBucket.Arn}/bootstrap/*"
+        }
+       ]
+      },
+      {
+       "Sid": "BackendEncryption",
+       "Effect": "Allow",
+       "Action": [
+        "kms:Encrypt",
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:DescribeKey"
+       ],
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "StateKey",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::GetAtt": [
+          "ArtifactKey",
+          "Arn"
+         ]
+        }
+       ],
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "ProtectFoundationIdentity",
+       "Effect": "Deny",
+       "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:UpdateRole",
+        "iam:UpdateRoleDescription",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:PutRolePermissionsBoundary",
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:PassRole",
+        "iam:CreatePolicy",
+        "iam:DeletePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:TagPolicy",
+        "iam:UntagPolicy"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectPrefix}-foundation-plan"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectPrefix}-foundation-apply"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ProjectPrefix}-foundation-*"
+        }
+       ]
+      },
+      {
+       "Sid": "ProtectFoundationBuckets",
+       "Effect": "Deny",
+       "Action": [
+        "s3:DeleteBucket",
+        "s3:PutBucketPolicy",
+        "s3:DeleteBucketPolicy",
+        "s3:PutBucketVersioning",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketAcl",
+        "s3:PutBucketTagging"
+       ],
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "StateBucket",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::GetAtt": [
+          "ArtifactBucket",
+          "Arn"
+         ]
+        }
+       ]
+      },
+      {
+       "Sid": "ProtectFoundationKeys",
+       "Effect": "Deny",
+       "Action": [
+        "kms:DisableKey",
+        "kms:ScheduleKeyDeletion",
+        "kms:PutKeyPolicy",
+        "kms:DisableKeyRotation",
+        "kms:TagResource",
+        "kms:UntagResource",
+        "kms:CreateGrant",
+        "kms:RevokeGrant"
+       ],
+       "Resource": [
+        {
+         "Fn::GetAtt": [
+          "StateKey",
+          "Arn"
+         ]
+        },
+        {
+         "Fn::GetAtt": [
+          "ArtifactKey",
+          "Arn"
+         ]
+        }
+       ]
+      },
+      {
+       "Sid": "ProtectStateHistory",
+       "Effect": "Deny",
+       "Action": [
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion"
+       ],
+       "Resource": {
+        "Fn::Sub": "${StateBucket.Arn}/hml/terraform.tfstate"
+       }
+      },
+      {
+       "Sid": "ProtectFoundationAliases",
+       "Effect": "Deny",
+       "Action": [
+        "kms:CreateAlias",
+        "kms:UpdateAlias",
+        "kms:DeleteAlias"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/${ProjectPrefix}-state"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/${ProjectPrefix}-artifacts"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "ComputeWritePolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Sub": "${ProjectPrefix}-foundation-compute-write"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "ManageNetworkAndNodes",
+       "Effect": "Allow",
+       "Action": [
+        "ec2:CreateVpc",
+        "ec2:ModifyVpcAttribute",
+        "ec2:DeleteVpc",
+        "ec2:CreateSubnet",
+        "ec2:ModifySubnetAttribute",
+        "ec2:DeleteSubnet",
+        "ec2:CreateInternetGateway",
+        "ec2:AttachInternetGateway",
+        "ec2:DetachInternetGateway",
+        "ec2:DeleteInternetGateway",
+        "ec2:AllocateAddress",
+        "ec2:ReleaseAddress",
+        "ec2:CreateNatGateway",
+        "ec2:DeleteNatGateway",
+        "ec2:CreateRouteTable",
+        "ec2:AssociateRouteTable",
+        "ec2:DisassociateRouteTable",
+        "ec2:ReplaceRouteTableAssociation",
+        "ec2:DeleteRouteTable",
+        "ec2:CreateRoute",
+        "ec2:ReplaceRoute",
+        "ec2:DeleteRoute",
+        "ec2:CreateSecurityGroup",
+        "ec2:DeleteSecurityGroup",
+        "ec2:AuthorizeSecurityGroupIngress",
+        "ec2:RevokeSecurityGroupIngress",
+        "ec2:AuthorizeSecurityGroupEgress",
+        "ec2:RevokeSecurityGroupEgress",
+        "ec2:ModifySecurityGroupRules",
+        "ec2:CreateLaunchTemplate",
+        "ec2:CreateLaunchTemplateVersion",
+        "ec2:ModifyLaunchTemplate",
+        "ec2:DeleteLaunchTemplate",
+        "ec2:DeleteLaunchTemplateVersions",
+        "ec2:CreateTags",
+        "ec2:DeleteTags"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:*/*"
+       },
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "ManageEks",
+       "Effect": "Allow",
+       "Action": [
+        "eks:CreateCluster",
+        "eks:UpdateClusterConfig",
+        "eks:UpdateClusterVersion",
+        "eks:DeleteCluster",
+        "eks:CreateNodegroup",
+        "eks:UpdateNodegroupConfig",
+        "eks:UpdateNodegroupVersion",
+        "eks:DeleteNodegroup",
+        "eks:CreateAccessEntry",
+        "eks:UpdateAccessEntry",
+        "eks:DeleteAccessEntry",
+        "eks:AssociateAccessPolicy",
+        "eks:DisassociateAccessPolicy",
+        "eks:CreateAddon",
+        "eks:UpdateAddon",
+        "eks:DeleteAddon",
+        "eks:CreatePodIdentityAssociation",
+        "eks:UpdatePodIdentityAssociation",
+        "eks:DeletePodIdentityAssociation",
+        "eks:TagResource",
+        "eks:UntagResource"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:cluster/${ProjectPrefix}-*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:nodegroup/${ProjectPrefix}-*/*/*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:access-entry/${ProjectPrefix}-*/*/*/*/*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:addon/${ProjectPrefix}-*/*/*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:podidentityassociation/${ProjectPrefix}-*/*"
+        }
+       ],
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "ManageBootstrapBuild",
+       "Effect": "Allow",
+       "Action": [
+        "codebuild:CreateProject",
+        "codebuild:UpdateProject",
+        "codebuild:DeleteProject",
+        "codebuild:StartBuild",
+        "codebuild:StopBuild",
+        "codebuild:BatchGetBuilds"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/${ProjectPrefix}-*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:build/${ProjectPrefix}-*:*"
+        }
+       ],
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "DataWritePolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Sub": "${ProjectPrefix}-foundation-data-write"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "ManagePostgres",
+       "Effect": "Allow",
+       "Action": [
+        "rds:CreateDBInstance",
+        "rds:ModifyDBInstance",
+        "rds:DeleteDBInstance",
+        "rds:CreateDBSubnetGroup",
+        "rds:ModifyDBSubnetGroup",
+        "rds:DeleteDBSubnetGroup",
+        "rds:AddTagsToResource",
+        "rds:RemoveTagsFromResource"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:${ProjectPrefix}-*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:${ProjectPrefix}-*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:snapshot:${ProjectPrefix}-*"
+        }
+       ],
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "ManageRabbitMq",
+       "Effect": "Allow",
+       "Action": [
+        "mq:CreateBroker",
+        "mq:UpdateBroker",
+        "mq:DeleteBroker",
+        "mq:CreateTags",
+        "mq:DeleteTags"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:mq:${AWS::Region}:${AWS::AccountId}:broker:${ProjectPrefix}-*:*"
+       },
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "ManageImages",
+       "Effect": "Allow",
+       "Action": [
+        "ecr:CreateRepository",
+        "ecr:DeleteRepository",
+        "ecr:PutImageScanningConfiguration",
+        "ecr:PutImageTagMutability",
+        "ecr:PutLifecyclePolicy",
+        "ecr:DeleteLifecyclePolicy",
+        "ecr:TagResource",
+        "ecr:UntagResource"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/*"
+       },
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "ManageObjectBuckets",
+       "Effect": "Allow",
+       "Action": [
+        "s3:CreateBucket",
+        "s3:DeleteBucket",
+        "s3:PutBucketPolicy",
+        "s3:DeleteBucketPolicy",
+        "s3:PutBucketVersioning",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutBucketTagging",
+        "s3:PutLifecycleConfiguration"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:s3:::${ProjectPrefix}-${AWS::AccountId}-${AWS::Region}-*"
+       }
+      },
+      {
+       "Sid": "ManageProjectSecretMetadataAndDelivery",
+       "Effect": "Allow",
+       "Action": [
+        "secretsmanager:CreateSecret",
+        "secretsmanager:DeleteSecret",
+        "secretsmanager:RestoreSecret",
+        "secretsmanager:UpdateSecret",
+        "secretsmanager:TagResource",
+        "secretsmanager:UntagResource",
+        "secretsmanager:PutSecretValue"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${ProjectPrefix}-*"
+       },
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "AllowRdsManagedCredentialCreation",
+       "Effect": "Allow",
+       "Action": [
+        "secretsmanager:CreateSecret",
+        "secretsmanager:TagResource"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!db-*"
+       },
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "ManageProjectLogs",
+       "Effect": "Allow",
+       "Action": [
+        "logs:CreateLogGroup",
+        "logs:DeleteLogGroup",
+        "logs:PutRetentionPolicy",
+        "logs:DeleteRetentionPolicy",
+        "logs:TagResource",
+        "logs:UntagResource"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/eks/${ProjectPrefix}-*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/rds/instance/${ProjectPrefix}-*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${ProjectPrefix}-*"
+        }
+       ],
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "IdentityWritePolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Sub": "${ProjectPrefix}-foundation-identity-write"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "ManageProjectRoles",
+       "Effect": "Allow",
+       "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:UpdateRole",
+        "iam:UpdateRoleDescription",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectPrefix}-*"
+       }
+      },
+      {
+       "Sid": "ManageProjectPolicies",
+       "Effect": "Allow",
+       "Action": [
+        "iam:CreatePolicy",
+        "iam:DeletePolicy",
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion",
+        "iam:TagPolicy",
+        "iam:UntagPolicy"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ProjectPrefix}-*"
+       }
+      },
+      {
+       "Sid": "PassProjectServiceRoles",
+       "Effect": "Allow",
+       "Action": [
+        "iam:PassRole"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectPrefix}-*"
+       },
+       "Condition": {
+        "StringEquals": {
+         "iam:PassedToService": [
+          "eks.amazonaws.com",
+          "ec2.amazonaws.com",
+          "codebuild.amazonaws.com",
+          "pods.eks.amazonaws.com"
+         ]
+        }
+       }
+      },
+      {
+       "Sid": "CreateRequiredServiceLinkedRoles",
+       "Effect": "Allow",
+       "Action": [
+        "iam:CreateServiceLinkedRole"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/eks.amazonaws.com/*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/eks-nodegroup.amazonaws.com/*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/rds.amazonaws.com/*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/mq.amazonaws.com/*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/autoscaling.amazonaws.com/*"
+        }
+       ],
+       "Condition": {
+        "StringEquals": {
+         "iam:AWSServiceName": [
+          "eks.amazonaws.com",
+          "eks-nodegroup.amazonaws.com",
+          "rds.amazonaws.com",
+          "mq.amazonaws.com",
+          "autoscaling.amazonaws.com"
+         ]
+        }
+       }
+      },
+      {
+       "Sid": "AttachReviewedServicePolicies",
+       "Effect": "Allow",
+       "Action": [
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectPrefix}-*"
+       },
+       "Condition": {
+        "ArnLike": {
+         "iam:PolicyARN": [
+          {
+           "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${ProjectPrefix}-*"
+          },
+          {
+           "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonEKSClusterPolicy"
+          },
+          {
+           "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonEKSWorkerNodePolicy"
+          },
+          {
+           "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly"
+          },
+          {
+           "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonEKS_CNI_Policy"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "KeyWritePolicy": {
+   "Type": "AWS::IAM::ManagedPolicy",
+   "Properties": {
+    "ManagedPolicyName": {
+     "Fn::Sub": "${ProjectPrefix}-foundation-key-write"
+    },
+    "PolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Sid": "CreateProjectKeys",
+       "Effect": "Allow",
+       "Action": [
+        "kms:CreateKey"
+       ],
+       "Resource": "*",
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         },
+         "aws:RequestTag/Project": "Framoryx",
+         "aws:RequestTag/Environment": "hml"
+        }
+       }
+      },
+      {
+       "Sid": "ManageProjectKeys",
+       "Effect": "Allow",
+       "Action": [
+        "kms:EnableKeyRotation",
+        "kms:DisableKeyRotation",
+        "kms:PutKeyPolicy",
+        "kms:ScheduleKeyDeletion",
+        "kms:CancelKeyDeletion",
+        "kms:TagResource",
+        "kms:UntagResource"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+       },
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         },
+         "aws:ResourceTag/Project": "Framoryx",
+         "aws:ResourceTag/Environment": "hml"
+        }
+       }
+      },
+      {
+       "Sid": "ManageProjectAliases",
+       "Effect": "Allow",
+       "Action": [
+        "kms:CreateAlias",
+        "kms:UpdateAlias",
+        "kms:DeleteAlias"
+       ],
+       "Resource": [
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/${ProjectPrefix}-*"
+        },
+        {
+         "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+        }
+       ],
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         }
+        }
+       }
+      },
+      {
+       "Sid": "UseProjectKeys",
+       "Effect": "Allow",
+       "Action": [
+        "kms:Encrypt",
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:CreateGrant",
+        "kms:RevokeGrant",
+        "kms:ListGrants"
+       ],
+       "Resource": {
+        "Fn::Sub": "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+       },
+       "Condition": {
+        "StringEquals": {
+         "aws:RequestedRegion": {
+          "Ref": "AWS::Region"
+         },
+         "aws:ResourceTag/Project": "Framoryx",
+         "aws:ResourceTag/Environment": "hml"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "PlanRole": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "RoleName": {
+     "Fn::Sub": "${ProjectPrefix}-foundation-plan"
+    },
+    "AssumeRolePolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Effect": "Allow",
+       "Principal": {
+        "Federated": {
+         "Fn::If": [
+          "CreateOidcProvider",
+          {
+           "Ref": "GitHubOidc"
+          },
+          {
+           "Ref": "ExistingOidcProviderArn"
+          }
+         ]
+        }
+       },
+       "Action": "sts:AssumeRoleWithWebIdentity",
+       "Condition": {
+        "StringEquals": {
+         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+         "token.actions.githubusercontent.com:sub": [
+          {
+           "Fn::Sub": "repo:${GitHubOwner}/${GitHubRepository}:ref:refs/heads/main"
+          },
+          {
+           "Fn::Sub": "repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:ref:refs/heads/main"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    },
+    "MaxSessionDuration": 3600,
+    "ManagedPolicyArns": [
+     {
+      "Ref": "PlanBackendPolicy"
+     },
+     {
+      "Ref": "RegionalReadPolicy"
+     },
+     {
+      "Ref": "GlobalReadPolicy"
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Project",
+      "Value": "Framoryx"
+     },
+     {
+      "Key": "Environment",
+      "Value": "hml"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "CloudFormation"
+     }
+    ]
+   }
+  },
+  "ApplyRole": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "RoleName": {
+     "Fn::Sub": "${ProjectPrefix}-foundation-apply"
+    },
+    "AssumeRolePolicyDocument": {
+     "Version": "2012-10-17",
+     "Statement": [
+      {
+       "Effect": "Allow",
+       "Principal": {
+        "Federated": {
+         "Fn::If": [
+          "CreateOidcProvider",
+          {
+           "Ref": "GitHubOidc"
+          },
+          {
+           "Ref": "ExistingOidcProviderArn"
+          }
+         ]
+        }
+       },
+       "Action": "sts:AssumeRoleWithWebIdentity",
+       "Condition": {
+        "StringEquals": {
+         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+         "token.actions.githubusercontent.com:sub": [
+          {
+           "Fn::Sub": "repo:${GitHubOwner}/${GitHubRepository}:ref:refs/heads/main"
+          },
+          {
+           "Fn::Sub": "repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepository}@${GitHubRepositoryId}:ref:refs/heads/main"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    },
+    "MaxSessionDuration": 7200,
+    "ManagedPolicyArns": [
+     {
+      "Ref": "ApplyBackendPolicy"
+     },
+     {
+      "Ref": "RegionalReadPolicy"
+     },
+     {
+      "Ref": "GlobalReadPolicy"
+     },
+     {
+      "Ref": "ComputeWritePolicy"
+     },
+     {
+      "Ref": "DataWritePolicy"
+     },
+     {
+      "Ref": "IdentityWritePolicy"
+     },
+     {
+      "Ref": "KeyWritePolicy"
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Project",
+      "Value": "Framoryx"
+     },
+     {
+      "Key": "Environment",
+      "Value": "hml"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "CloudFormation"
+     }
+    ]
+   }
+  }
+ },
+ "Outputs": {
+  "StateBucket": {
+   "Value": {
+    "Ref": "StateBucket"
+   }
+  },
+  "StateKeyArn": {
+   "Value": {
+    "Fn::GetAtt": [
+     "StateKey",
+     "Arn"
+    ]
+   }
+  },
+  "ArtifactBucket": {
+   "Value": {
+    "Ref": "ArtifactBucket"
+   }
+  },
+  "ArtifactKeyArn": {
+   "Value": {
+    "Fn::GetAtt": [
+     "ArtifactKey",
+     "Arn"
+    ]
+   }
+  },
+  "PlanRoleArn": {
+   "Value": {
+    "Fn::GetAtt": [
+     "PlanRole",
+     "Arn"
+    ]
+   }
+  },
+  "ApplyRoleArn": {
+   "Value": {
+    "Fn::GetAtt": [
+     "ApplyRole",
+     "Arn"
+    ]
+   }
+  },
+  "StateObjectKey": {
+   "Value": "hml/terraform.tfstate"
+  }
+ }
+}
