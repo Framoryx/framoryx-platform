@@ -183,3 +183,38 @@ variable "rds_final_snapshot_identifier" {
   default     = null
   description = "Identificador único do snapshot final se a instância for removida após revisão."
 }
+
+
+variable "eks_addon_versions" {
+  type        = map(string)
+  default     = {}
+  description = "Versões dos addons resolvidas e verificadas pelo preflight regional."
+}
+
+variable "delivery_artifact_bucket" {
+  type        = string
+  default     = null
+  description = "Bucket de entrega da foundation, separado do estado e dos objetos de mídia."
+}
+
+variable "delivery_artifact_key_arn" {
+  type        = string
+  default     = null
+  description = "Chave KMS dos artefatos de entrega."
+}
+
+variable "workload_identities" {
+  type = map(object({
+    cluster         = string
+    namespace       = string
+    service_account = string
+    s3_permissions = optional(map(object({
+      read     = optional(bool, false)
+      write    = optional(bool, false)
+      prefixes = optional(set(string), [""])
+    })), {})
+    secret_arns = optional(set(string), [])
+  }))
+  default     = {}
+  description = "Identidades por namespace e ServiceAccount, fornecidas pela organização sem catálogo fixo de aplicações."
+}

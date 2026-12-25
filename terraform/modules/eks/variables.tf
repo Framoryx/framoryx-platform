@@ -80,3 +80,9 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+
+variable "addon_versions" {
+  type    = map(string)
+  default = {}
+}

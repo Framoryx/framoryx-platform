@@ -1,0 +1,9 @@
+misconfigurations:
+  - id: AVD-AWS-0104
+    paths:
+      - modules/cluster-bootstrap/main.tf
+    statement: >-
+      O executor temporário precisa alcançar AWS, GitHub, Helm e Grafana Cloud
+      por HTTPS público. A única regra pública é TCP 443; DNS limita-se ao
+      resolver da VPC e não existe entrada no executor. A API EKS permanece
+      privada. Reavaliar quando houver proxy de saída com allowlist por domínio.

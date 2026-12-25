@@ -1,0 +1,33 @@
+{
+  "aws_region": "us-east-1",
+  "aws_account_id": "123456789012",
+  "availability_zones": [
+    "us-east-1a",
+    "us-east-1b"
+  ],
+  "kubernetes_version": "1.35",
+  "admin_principal_arns": [
+    "arn:aws:iam::123456789012:role/fixture-admin"
+  ],
+  "rds_engine_version": "17.7",
+  "mq_engine_version": "4.2",
+  "mq_password": "fixture-not-an-operational-password",
+  "artifact_bucket_names": {
+    "originals": "framoryx-hml-fixture-originals",
+    "archives": "framoryx-hml-fixture-archives"
+  },
+  "delivery_artifact_bucket": "framoryx-hml-fixture-delivery",
+  "delivery_artifact_key_arn": "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-1234-1234-123456789012",
+  "workload_identities": {
+    "example": {
+      "cluster": "hml-1",
+      "namespace": "framoryx-hml",
+      "service_account": "example",
+      "s3_permissions": {
+        "framoryx-hml-fixture-originals": {
+          "read": true
+        }
+      }
+    }
+  }
+}

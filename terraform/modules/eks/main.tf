@@ -176,3 +176,15 @@ resource "aws_eks_node_group" "this" {
   tags       = var.tags
   depends_on = [aws_iam_role_policy_attachment.nodes]
 }
+
+
+resource "aws_eks_addon" "managed" {
+  for_each                    = var.addon_versions
+  cluster_name                = aws_eks_cluster.this.name
+  addon_name                  = each.key
+  addon_version               = each.value
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "PRESERVE"
+  depends_on                  = [aws_eks_node_group.this]
+  tags                        = var.tags
+}
