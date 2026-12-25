@@ -49,10 +49,12 @@ jobs:
       run: |
         python scripts/fetch-charts.py --manifest observability/charts.json --directory "$RUNNER_TEMP/charts"
         python scripts/fetch-charts.py --manifest kubernetes/charts.json --directory "$RUNNER_TEMP/charts"
-        echo "FRAMORYX_TEST_MONITORING_CHART=$RUNNER_TEMP/charts/k8s-monitoring-4.6.4.tgz" >> "$GITHUB_ENV"
-        echo "FRAMORYX_REQUIRE_MONITORING_CHART=1" >> "$GITHUB_ENV"
-        echo "FRAMORYX_REQUIRE_KUBERNETES_CHARTS=1" >> "$GITHUB_ENV"
-        echo "FRAMORYX_ARGOCD_CHART=$RUNNER_TEMP/charts/argo-cd-10.20.14.tgz" >> "$GITHUB_ENV"
+        {
+          echo "FRAMORYX_TEST_MONITORING_CHART=$RUNNER_TEMP/charts/k8s-monitoring-4.6.4.tgz"
+          echo "FRAMORYX_REQUIRE_MONITORING_CHART=1"
+          echo "FRAMORYX_REQUIRE_KUBERNETES_CHARTS=1"
+          echo "FRAMORYX_ARGOCD_CHART=$RUNNER_TEMP/charts/argo-cd-10.20.14.tgz"
+        } >> "$GITHUB_ENV"
     - name: Executar testes
       run: python -m unittest discover -s tests -p 'test_*.py'
     - name: Testar validação do bundle privado
