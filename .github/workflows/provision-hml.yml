@@ -1,0 +1,220 @@
+name: Provisionamento e bootstrap de HML
+'on':
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Plano apenas ou plano seguido de aplicação e bootstrap
+        type: choice
+        options:
+        - plan
+        - apply
+        default: plan
+      cluster_count:
+        description: Quantidade positiva de clusters HML
+        type: string
+        default: '1'
+      allow_deletions:
+        description: Permitir exclusões/substituições que constam no plano revisado
+        type: boolean
+        default: false
+      confirmation:
+        description: Para apply, digite APLICAR HML
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: framoryx-hml-platform
+  cancel-in-progress: false
+env:
+  AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  FRAMORYX_HML_CONFIG_JSON: ${{ vars.FRAMORYX_HML_CONFIG_JSON }}
+  GRAFANA_CLOUD_OTLP_URL: ${{ vars.GRAFANA_CLOUD_OTLP_URL }}
+  GRAFANA_CLOUD_OTLP_INSTANCE_ID: ${{ vars.GRAFANA_CLOUD_OTLP_INSTANCE_ID }}
+  GRAFANA_CLOUD_STACK_URL: ${{ vars.GRAFANA_CLOUD_STACK_URL }}
+  GRAFANA_CLOUD_METRICS_DATASOURCE_UID: ${{ vars.GRAFANA_CLOUD_METRICS_DATASOURCE_UID }}
+  GRAFANA_CLOUD_LOGS_DATASOURCE_UID: ${{ vars.GRAFANA_CLOUD_LOGS_DATASOURCE_UID }}
+  GRAFANA_CLOUD_TRACES_DATASOURCE_UID: ${{ vars.GRAFANA_CLOUD_TRACES_DATASOURCE_UID }}
+  AWS_EC2_METADATA_DISABLED: 'true'
+  PYTHONDONTWRITEBYTECODE: '1'
+  HML_CONFIRMATION: ${{ inputs.confirmation }}
+  CLUSTER_COUNT: ${{ inputs.cluster_count }}
+  HML_OPERATION: ${{ inputs.operation }}
+jobs:
+  configuration:
+    name: Validar configuração da organização
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - name: Obter revisão imutável do código
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: &id001
+        persist-credentials: false
+        fetch-depth: 0
+    - name: Preparar Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with: &id002
+        python-version: '3.12'
+    - name: Conferir o contrato de entradas
+      id: config
+      run: python3 scripts/cloud.py check --cluster-count "$CLUSTER_COUNT"
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      plan_role_arn: ${{ steps.config.outputs.plan_role_arn }}
+      apply_role_arn: ${{ steps.config.outputs.apply_role_arn }}
+      cluster_aliases: ${{ steps.config.outputs.cluster_aliases }}
+  plan:
+    name: Consultar AWS e produzir plano criptografado
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - name: Obter revisão imutável do código
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: *id001
+    - name: Preparar Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with: *id002
+    - name: Autenticar na AWS com credencial temporária OIDC
+      uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+      with:
+        role-to-assume: ${{ needs.configuration.outputs.plan_role_arn }}
+        aws-region: ${{ env.AWS_REGION }}
+        allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+        role-duration-seconds: 3600
+        mask-aws-account-id: true
+    - name: Instalar Terraform fixado
+      run: bash scripts/install-terraform.sh
+    - name: Validar disponibilidade regional e planejar
+      id: plan
+      env:
+        MQ_PASSWORD: ${{ secrets.MQ_PASSWORD }}
+        ALLOW_DELETIONS: ${{ inputs.allow_deletions }}
+      run: 'args=()
+
+        if [[ "$ALLOW_DELETIONS" == true ]]; then args+=(--allow-deletions); fi
+
+        python3 scripts/cloud.py plan --cluster-count "$CLUSTER_COUNT" "${args[@]}"'
+    needs:
+    - configuration
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      manifest_key: ${{ steps.plan.outputs.manifest_key }}
+      manifest_version: ${{ steps.plan.outputs.manifest_version }}
+      manifest_sha256: ${{ steps.plan.outputs.manifest_sha256 }}
+  apply:
+    name: Aplicar o plano desta execução
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    steps:
+    - name: Obter revisão imutável do código
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: *id001
+    - name: Preparar Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with: *id002
+    - name: Autenticar na AWS com credencial temporária OIDC
+      uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+      with:
+        role-to-assume: ${{ needs.configuration.outputs.apply_role_arn }}
+        aws-region: ${{ env.AWS_REGION }}
+        allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+        role-duration-seconds: 7200
+        mask-aws-account-id: true
+    - name: Instalar Terraform fixado
+      run: bash scripts/install-terraform.sh
+    - name: Verificar integridade e aplicar o plano
+      id: apply
+      env:
+        MANIFEST_KEY: ${{ needs.plan.outputs.manifest_key }}
+        MANIFEST_VERSION: ${{ needs.plan.outputs.manifest_version }}
+        MANIFEST_SHA256: ${{ needs.plan.outputs.manifest_sha256 }}
+      run: python3 scripts/cloud.py apply --cluster-count "$CLUSTER_COUNT" --confirmation "$HML_CONFIRMATION" --manifest-key
+        "$MANIFEST_KEY" --manifest-version "$MANIFEST_VERSION" --manifest-sha256 "$MANIFEST_SHA256"
+    needs:
+    - configuration
+    - plan
+    if: inputs.operation == 'apply' && inputs.confirmation == 'APLICAR HML'
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      inventory_key: ${{ steps.apply.outputs.inventory_key }}
+      inventory_version: ${{ steps.apply.outputs.inventory_version }}
+      inventory_sha256: ${{ steps.apply.outputs.inventory_sha256 }}
+  credentials:
+    name: Entregar credenciais ao Secrets Manager
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - name: Obter revisão imutável do código
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: *id001
+    - name: Preparar Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with: *id002
+    - name: Autenticar na AWS com credencial temporária OIDC
+      uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+      with:
+        role-to-assume: ${{ needs.configuration.outputs.apply_role_arn }}
+        aws-region: ${{ env.AWS_REGION }}
+        allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+        role-duration-seconds: 3600
+        mask-aws-account-id: true
+    - name: Gravar somente as versões dos segredos de integração
+      env:
+        INVENTORY_KEY: ${{ needs.apply.outputs.inventory_key }}
+        INVENTORY_VERSION: ${{ needs.apply.outputs.inventory_version }}
+        INVENTORY_SHA256: ${{ needs.apply.outputs.inventory_sha256 }}
+        GRAFANA_CLOUD_TOKEN: ${{ secrets.GRAFANA_CLOUD_TOKEN }}
+        GRAFANA_CLOUD_API_TOKEN: ${{ secrets.GRAFANA_CLOUD_API_TOKEN }}
+        GITHUB_DISCOVERY_TOKEN: ${{ secrets.GITHUB_DISCOVERY_TOKEN }}
+      run: python3 scripts/cloud.py secrets --cluster-count "$CLUSTER_COUNT" --confirmation "$HML_CONFIRMATION" --inventory-key
+        "$INVENTORY_KEY" --inventory-version "$INVENTORY_VERSION" --inventory-sha256 "$INVENTORY_SHA256"
+    needs:
+    - configuration
+    - apply
+    permissions:
+      contents: read
+      id-token: write
+  kubernetes-bootstrap:
+    name: Inicializar Kubernetes privado, GitOps e Grafana Cloud (${{ matrix.cluster }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+    - name: Obter revisão imutável do código
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: *id001
+    - name: Preparar Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with: *id002
+    - name: Autenticar na AWS com credencial temporária OIDC
+      uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+      with:
+        role-to-assume: ${{ needs.configuration.outputs.apply_role_arn }}
+        aws-region: ${{ env.AWS_REGION }}
+        allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+        role-duration-seconds: 3600
+        mask-aws-account-id: true
+    - name: Executar e aguardar o bootstrap temporário na VPC
+      env:
+        INVENTORY_KEY: ${{ needs.apply.outputs.inventory_key }}
+        INVENTORY_VERSION: ${{ needs.apply.outputs.inventory_version }}
+        INVENTORY_SHA256: ${{ needs.apply.outputs.inventory_sha256 }}
+        CLUSTER_ALIAS: ${{ matrix.cluster }}
+      run: python3 scripts/cloud.py bootstrap --cluster-alias "$CLUSTER_ALIAS" --cluster-count "$CLUSTER_COUNT" --confirmation
+        "$HML_CONFIRMATION" --inventory-key "$INVENTORY_KEY" --inventory-version "$INVENTORY_VERSION" --inventory-sha256 "$INVENTORY_SHA256"
+    needs:
+    - configuration
+    - apply
+    - credentials
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        cluster: ${{ fromJSON(needs.configuration.outputs.cluster_aliases) }}
+    permissions:
+      contents: read
+      id-token: write
