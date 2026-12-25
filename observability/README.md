@@ -33,7 +33,7 @@ Com credenciais já entregues ao ambiente de execução:
 
 ```sh
 python3 scripts/grafana-cloud.py publish
-python3 scripts/grafana-cloud.py verify --cluster framoryx-hml-1 --trace-id IDENTIFICADOR_HEXADECIMAL --run-id IDENTIFICADOR_DA_VALIDACAO
+python3 scripts/grafana-cloud.py verify --cluster framoryx-hml-hml-1 --trace-id IDENTIFICADOR_HEXADECIMAL --run-id IDENTIFICADOR_DA_VALIDACAO
 ```
 
 A publicação usa o UID estável `framoryx-hml` e sobrescrita controlada. A verificação consulta as fontes Prometheus/Loki/Tempo pela API autenticada da stack, com prazo de 120 segundos por padrão e requisições limitadas a dez segundos. Redirects são rejeitados; tokens, corpos de resposta e payloads de erro não são escritos nos logs. Respostas HTTP 200 sem evidência não aprovam a prova.
@@ -44,7 +44,7 @@ O bootstrap envia três sinais para o mesmo cluster:
 - Log JSON com `runId` e `traceId`; a consulta exige o run ID e confere o trace ID da linha. O chart carimba `k8s.cluster.name`, indexado no Loki como `k8s_cluster_name`.
 - Span com o trace ID esperado e atributo `run.id`; a consulta usa o trace ID exato no Tempo e confere o identificador da validação.
 
-Os recursos do canário usam `service.name=framoryx-platform-validation`; não devem ser confundidos com aplicações. Somente uma execução da verificação contra a stack, com os três sinais reconhecidos, comprova a conexão. Tests com mocks e render Helm não substituem essa execução.
+Os recursos do canário usam `service.name=framoryx-platform-validation`; não devem ser confundidos com aplicações. Somente uma execução da verificação contra a stack, com os três sinais reconhecidos, comprova a conexão. Testes com mocks e render Helm não substituem essa execução.
 
 O dashboard próprio não requer ativação do app Kubernetes Monitoring Cloud. Os dashboards e alertas prontos desse app exigem ativação e instalação de recording/alert rules na stack; instalar Helm sozinho não realiza essa operação. A correlação de logs JSON por `traceId` é pesquisável nos dados, mas o vínculo clicável padrão do datasource Loki exige configuração própria na stack.
 
