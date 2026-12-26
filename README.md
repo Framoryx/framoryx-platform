@@ -2,19 +2,30 @@
 
 Plataforma de infraestrutura e implantação do Framoryx.
 
-O chart Helm compartilhado em `charts/workload` gera os recursos Kubernetes a partir do `deploy/config.yaml` mantido por cada aplicação. Os exemplos são genéricos; a descoberta dos repositórios ocorre por convenção GitHub, sem catálogo fixo de serviços.
+O chart Helm compartilhado em `charts/workload` gera recursos Kubernetes a partir do `deploy/config.yaml` mantido por cada aplicação. A descoberta usa convenções GitHub, sem catálogo fixo de serviços na plataforma.
 
-- [Organização e decisões](docs/arquitetura.md)
-- [Uso do chart e contrato de configuração](docs/helm.md)
-- [Descoberta, permissões e bootstrap GitOps](gitops/README.md)
+A entrega de HML está implementada como código: foundation CloudFormation persistente, Terraform AWS, bootstrap temporário dentro da VPC, Argo CD por cluster e observabilidade no Grafana Cloud. A primeira execução depende do cadastro das variáveis e dos segredos da organização, da promoção desta revisão para `main` e do disparo manual dos workflows. Nenhum recurso AWS foi provisionado ou sinal recebido no Grafana Cloud durante o desenvolvimento desta entrega.
 
-EKS, um cluster inicial mínimo e Amazon MQ com RabbitMQ foram escolhidos para a infraestrutura. A base Terraform HML já está implementada e validada com providers simulados. Provisionamento AWS, publicação OCI do chart, publicação de imagens no ECR, instalação do cluster e integração real do Argo CD permanecem pendentes. Os manifests desta entrega preparam a implantação e ainda precisam da configuração e validação do ambiente.
+- [Preparação da organização e operação de HML](docs/delivery.md)
+- [Arquitetura, responsabilidades e limites](docs/arquitetura.md)
+- [Terraform e capacidade inicial](terraform/README.md)
+- [Chart e contrato de configuração](docs/helm.md)
+- [Descoberta e permissões GitOps](gitops/README.md)
+- [Coleta, dashboard e prova de ingestão no Grafana Cloud](observability/README.md)
+- [Capacidade e evolução da escala do worker](docs/worker-capacity.md)
 
-A [base Terraform de HML](terraform/README.md) contém rede, EKS, serviços de dados e backend. Os valores iniciais e as limitações operacionais estão documentados. A [capacidade do worker](docs/worker-capacity.md) será ajustada por medições antes de habilitar autoscaling.
+## Primeira execução
 
+1. Cadastrar as entradas descritas em [entrega de HML](docs/delivery.md), concedendo acesso somente a este repositório.
+2. Na `main`, executar **Bootstrap inicial da plataforma HML**, com a confirmação `APLICAR HML`.
+3. Executar **Provisionamento e bootstrap de HML**, operação `plan`, e revisar as mudanças.
+4. Executar o mesmo workflow com operação `apply` e confirmação `APLICAR HML`. Essa execução produz um novo plano, aplica exatamente esse arquivo e inicializa os componentes do cluster.
+5. Conferir o resultado da prova de métrica, log e trace na stack Grafana. O bootstrap falha se não reconhecer os três sinais.
 
-## Verificações e limites da entrega
+O provisionamento gera custos. HML inicia com um cluster e permite ampliar a quantidade explicitamente. Banco, broker e arquivos são compartilhados entre os clusters dessa mesma instalação; isso não implementa failover multicluster.
 
-A CI em [ci.yml](.github/workflows/ci.yml) separa lint Helm, testes de manifests/valores inválidos, renderização e empacotamento, formatação Terraform, validação/planos simulados de bootstrap e HML, Trivy, Gitleaks e validação de workflows. O agregador exige sucesso dos jobs obrigatórios. O [workflow reutilizável](.github/workflows/validate-config.yml) permite que cada aplicação valide seus values contra uma revisão fixa do chart.
+## Validação e fronteiras
 
-Essa evidência cobre o código de infraestrutura e a geração dos manifests. Não executa plano real, apply, deploy, teste no API server, descoberta real do Argo CD ou conectividade AWS. O [desenho da arquitetura](docs/arquitetura.md) diferencia essas fronteiras e lista os critérios antes do primeiro deploy.
+A [CI](.github/workflows/ci.yml) separa lint/renderização Helm, testes, formatação Terraform, validação e planos simulados, validação CloudFormation, segurança Terraform/CloudFormation, segredos e workflows. O agregador exige sucesso dos jobs obrigatórios. O [workflow reutilizável](.github/workflows/validate-config.yml) permite que cada aplicação valide seus values contra uma revisão fixa do chart.
+
+Os testes locais e a CI de validação não acessam a conta AWS nem comprovam ingestão real. Essa evidência será produzida pelo workflow manual. A publicação das imagens das aplicações, adaptação dos seus profiles AWS, credenciais de banco/broker, certificados e habilitação dos workloads continuam com etapas próprias. A plataforma pode estar instalada com todas as aplicações ainda desabilitadas.

@@ -38,3 +38,18 @@ output "buckets" {
 output "repositories" {
   value = module.data.ecr_repository_urls
 }
+
+
+output "bootstrap" {
+  value = var.delivery_artifact_bucket == null ? null : {
+    project_name           = module.cluster_bootstrap[0].project_name
+    role_arn               = module.cluster_bootstrap[0].role_arn
+    grafana_secret_arn     = module.cluster_bootstrap[0].grafana_secret_arn
+    grafana_api_secret_arn = module.cluster_bootstrap[0].grafana_api_secret_arn
+    github_secret_arn      = module.cluster_bootstrap[0].github_secret_arn
+  }
+}
+
+output "workload_roles" {
+  value = { for name, identity in module.workload_identity : name => identity.role_arn }
+}

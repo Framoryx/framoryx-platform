@@ -27,3 +27,8 @@ output "ecr_repository_urls" {
   description = "URLs dos repositórios ECR solicitados."
   value       = { for name, repository in aws_ecr_repository.images : name => repository.repository_url }
 }
+
+output "object_key_arn" {
+  description = "Chave KMS dos buckets de originais e ZIPs."
+  value       = aws_kms_key.objects.arn
+}

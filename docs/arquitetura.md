@@ -1,149 +1,128 @@
 # Organização da plataforma
 
-## Responsabilidades
+## Responsabilidades e decisões
 
-A plataforma fornece templates de implantação, políticas do GitOps e o código da infraestrutura compartilhada. Cada aplicação mantém seu `deploy/config.yaml` no próprio repositório e escolhe a versão do template. Os valores sobrescrevem ConfigMap, exposição, recursos, probes e HPA conforme o contrato do chart.
+A plataforma fornece o chart compartilhado, as políticas GitOps e o código da infraestrutura HML. Cada aplicação mantém seu `deploy/config.yaml` e escolhe a versão do template. Os values sobrescrevem ConfigMap, exposição, recursos, probes e HPA dentro do contrato do chart. Não há catálogo fixo de BFFs/serviços na plataforma.
 
-A plataforma descobre aplicações pela convenção GitHub descrita em [descoberta GitOps](../gitops/README.md). Os manifests centrais conhecem a organização e as permissões do ambiente. Não há catálogo fixo de serviços neste repositório.
+As decisões confirmadas são Amazon EKS, um cluster inicial mínimo com possibilidade de múltiplos destinos, Amazon MQ com RabbitMQ e configuração junto da aplicação. A preparação multicluster não implementa mesh, comunicação entre clusters, balanceamento global ou failover. Todos os clusters desta instalação compartilham região, VPC, banco, broker e buckets.
 
-## Decisões confirmadas
+A [entrega de HML](delivery.md) implementa o caminho de criação por workflows manuais na `main`: CloudFormation prepara a foundation persistente; Terraform provisiona AWS; um CodeBuild temporário dentro da VPC inicializa o Kubernetes privado, Argo CD e observabilidade. A primeira execução na conta/stack ainda está pendente. Código validado não equivale a ambiente provisionado.
 
-- Amazon EKS como plataforma Kubernetes.
-- Um cluster inicial mínimo, identificado por `hml-1`, com o contrato preparado para registrar outros destinos.
-- Amazon MQ com RabbitMQ para mensageria.
-- Configurações de implantação mantidas junto de cada aplicação, com templates Helm compartilhados.
+## Estado e limites
 
-A preparação de múltiplos destinos não estabelece uma malha de serviços, comunicação entre clusters ou failover. Conta, região, rede, capacidade e orçamento ainda precisam ser definidos antes do provisionamento.
-
-## Entrega desta etapa
-
-O chart `charts/workload` versão `0.2.0` descreve os recursos de uma aplicação. Os exemplos genéricos em `examples/` permitem conferir perfis de API e worker. Os recursos em `gitops/hml/` preparam a descoberta e limitam as Applications ao projeto e destino autorizados.
-
-A exposição usa `HTTPRoute` da Gateway API quando habilitada. O Gateway e seu controlador pertencem à plataforma e precisam ser instalados separadamente. O chart cria os recursos do workload no namespace fornecido pelo Argo CD e referencia Secrets externos. Namespace, credenciais e recursos de cluster são responsabilidade administrativa.
-
-Os arquivos podem ser renderizados e validados localmente antes da criação de AWS ou instalação em um cluster. A validação estática não comprova conectividade, permissões ECR, disponibilidade de métricas, emissão de certificados ou recuperação de processamento.
-
-## Fluxo de entrega
-
-O fluxo pretendido é: a CI da aplicação valida o código, publica a imagem no ECR e propõe uma atualização revisável do digest no próprio arquivo de configuração. Atualmente há validação do contrato e builds/scans locais nas aplicações; publicação ECR e atualização automática do digest ainda não estão implementadas. Após bootstrap e adesão, o Argo CD combinará os values da aplicação com a versão fixada do chart compartilhado.
-
-O bootstrap inicial de HML usa a branch padrão das aplicações como origem da configuração, com sincronização manual. O ApplicationSet fixa no SHA descoberto tanto a leitura do arquivo quanto a origem dos values. A versão do chart aponta para uma tag `workload-<versão>` da plataforma, que deve ser publicada e protegida antes da adesão. A entrega atual ainda não publicou essa tag nem habilitou a descoberta em um Argo CD real.
-
-A promoção entre ambientes deve reutilizar o digest aprovado. Publicação de imagens, atualização automática de digest e o fluxo de produção serão implementados separadamente para evitar loops de pipeline e sobrescrita entre entregas concorrentes.
-
-## Infraestrutura e operação pendentes
-
-A [base Terraform HML](../terraform/README.md) descreve rede, EKS, PostgreSQL, Amazon MQ, S3 e ECR. Sua validação usa planos simulados; o provisionamento ainda depende de conta, parâmetros e revisão de custo. O bootstrap instala o GitOps e registra destinos. Argo CD passa a reconciliar somente os recursos Kubernetes sob sua responsabilidade. Cada recurso terá um responsável para evitar reconciliação concorrente.
-
-Conta/região, conectividade administrativa, nomes globais, versões disponíveis, orçamento e credenciais precisam ser preenchidos e revisados antes de um plano real. VPC, ECR, PostgreSQL, Amazon MQ e S3 já têm módulos, sem recursos provisionados. DNS, entrada pública, certificados e entrega de segredos ainda exigem implementação operacional. O backend S3/KMS e lockfile estão modelados em Terraform; permissões e guarda/migração do estado inicial precisam ser efetivadas pelo operador.
-
-A instrumentação existente dos serviços e sua observabilidade operacional precisam ser verificadas no ambiente. O mTLS do serviço de mídia exige identidade do certificado validada pela aplicação e uma estratégia compatível para probes. Um futuro proxy/mesh que termine TLS pode mudar essa identidade e requer revisão do contrato.
-
-A escala dos workers depende do ciclo de consumo, concorrência, lease, ACK e recuperação. Aumentar réplicas exige evidência de capacidade e preservação dos trabalhos aceitos. A jornada técnica de extração coordenada já tem prova local no kind no repositório da aplicação; isso não comprova integração com Amazon MQ/S3, IAM, capacidade ou certificados de HML. Cada aplicação precisa satisfazer seus critérios de prontidão antes de habilitar seu workload.
-
-## Referências
-
-- [Uso do chart](helm.md)
-- [Descoberta e permissões GitOps](../gitops/README.md)
-
-
-## Estado e limites da arquitetura
-
-| Capacidade | Estado no repositório | Evidência ou limite |
+| Capacidade | Implementação | Evidência ainda necessária no ambiente |
 | --- | --- | --- |
-| Contrato de workload | Implementado, chart 0.2.0 | Schema estrito, templates, exemplos e testes |
-| Terraform HML | Implementado em código | Planos simulados; sem conta provisionada |
-| Descoberta GitOps | Manifests preparados | AppProject e ApplicationSet; sem controlador real validado |
-| Multicluster | Contrato e mapa Terraform | GitOps autoriza apenas hml-1; registrar e autorizar destinos adicionais |
-| Entrega de imagem | Pendente | ECR modelado; publicação e PR de digest não automatizadas |
-| Operação AWS | Pendente | IAM por workload, segredos, certificados, entrada e observabilidade |
-| Autoscaling | HPA opcional no chart | API de métricas externa; KEDA/VPA e autoscaling de nós não instalados |
+| Chart de workload | `0.2.0`, schema, templates e exemplos | API server, dependências e comportamento de cada aplicação |
+| Foundation | CloudFormation S3/KMS/OIDC e roles separadas | Primeira execução com credencial inicial da organização |
+| Terraform HML | Rede, EKS/addons, RDS, MQ, S3, ECR e identidades | Plano real, quotas, capacidade, IAM e custo |
+| Bootstrap privado | CodeBuild por cluster, bundle versionado e verificado | Conectividade, instalação e prontidão reais |
+| GitOps | Argo local por cluster, descoberta opt-in e projeto restrito | Leitura Git e Applications reais, sincronização manual |
+| Grafana Cloud | Collector, dashboard e canário de três sinais | Consulta real de métrica, log e trace na stack |
+| Multicluster | Quantidade/mapa e bootstrap por alias | Cada destino novo precisa ser provisionado e validado |
+| Entrega de imagem | ECR disponível por configuração | Publicação das aplicações e PR de digest ainda pendentes |
+| Autoscaling | HPA opcional e metrics-server no bootstrap | Métricas/capacidade da aplicação; sem KEDA/VPA/autoscaler de nós |
 
-A implantação local das aplicações usa manifests próprios de laboratório. Não é uma instalação do chart no EKS e não valida os caminhos privados da AWS. A descrição abaixo representa a separação de responsabilidades; não afirma que os componentes estejam em execução.
+A prova local coordenada das aplicações no kind permanece uma evidência própria. Ela não comprova Amazon MQ/S3, IAM, certificados, capacidade ou recuperação em HML. As aplicações podem permanecer desabilitadas enquanto a plataforma é validada.
 
-### Contexto e containers da plataforma
+## Fluxo de entrega e configuração
+
+O repositório de plataforma instala componentes administrativos e publica as tags dos charts aprovados no bootstrap. Cada aplicação valida seus values contra uma revisão fixa, informa a versão do template e adere com topic `framoryx-deploy`. O ApplicationSet fixa o SHA da configuração/values, filtra workload habilitado, cluster local e namespace/versão autorizados. O chart vem de `workload-<versão>`. As versões atuais permitidas são `0.1.0` e `0.2.0`.
+
+O ponto de entrada GitOps é o inventário aplicado. Os arquivos estáticos de `gitops/hml/` continuam como exemplos; não devem substituir os objetos gerados pelo bootstrap. A branch padrão da aplicação é a origem efetiva neste recorte. Sincronização, prune e promoção de produto continuam manuais. A publicação ECR e a atualização automática dos digests ainda têm implementação própria.
+
+A exposição do chart usa HTTPRoute quando habilitada, mas Gateway API/controlador, Gateway, DNS e entrada pública não são instalados nesta entrega. Sem essas dependências, a rota não deve ser habilitada. O Argo fica ClusterIP, sem admin padrão ou acesso anônimo. Administração exige acesso Kubernetes/RBAC por uma conexão autorizada à VPC.
+
+### Contexto e componentes
 
 ```mermaid
 flowchart LR
-    Owner["Responsáveis pelas aplicações"] --> AppRepo["Repositório de aplicação
-deploy/config.yaml e código"]
-    Admin["Operação da plataforma"] --> PlatformRepo["Repositório de plataforma
-Helm, Terraform e GitOps"]
-    AppRepo --> Validation["CI de validação
-contrato, testes e segurança"]
-    PlatformRepo --> Validation
-    PlatformRepo --> IaC["Terraform HML
-código validado com mocks"]
-    IaC -. "plano e apply futuros" .-> AWS["Recursos AWS de HML"]
-    AppRepo -. "descoberta futura" .-> Argo["Argo CD / ApplicationSet
-bootstrap pendente"]
-    PlatformRepo -. "chart por tag imutável" .-> Argo
-    Argo -. "sincronização manual após bootstrap" .-> K8s["Workloads no EKS"]
+    Owner["Responsáveis pelas aplicações"] --> AppRepo["Repositório da aplicação\ndeploy/config.yaml e código"]
+    Admin["Operação da plataforma"] --> PlatformRepo["Repositório da plataforma\nHelm, foundation, Terraform e bootstrap"]
+    AppRepo --> CI["CI de validação\ncontratos, testes e segurança"]
+    PlatformRepo --> CI
+    PlatformRepo --> Workflow["Workflows manuais na main\nexecução futura após cadastro da organização"]
+    Workflow --> Foundation["CloudFormation\nbackend e OIDC persistentes"]
+    Workflow --> IaC["Terraform HML\nplano protegido e apply"]
+    IaC --> AWS["Recursos AWS\na provisionar"]
+    Workflow --> Build["CodeBuild temporário\nacesso privado ao EKS"]
+    Build --> Argo["Argo CD por cluster"]
+    AppRepo --> Argo
+    PlatformRepo --> Argo
+    Argo --> K8s["Workloads autorizados\nsincronização manual"]
+    Build --> Monitoring["Collector, dashboard e canário\nGrafana Cloud existente"]
 ```
 
-As setas contínuas representam relações presentes no código ou na validação; as pontilhadas representam integrações operacionais ainda pendentes. Repositórios são descobertos por convenção, sem lista de aplicações na plataforma.
+As relações representam código de integração implementado; não indicam recursos já ativos. A plataforma conhece a organização e as permissões do ambiente, sem nomes fixos de aplicações.
 
-### Topologia HML modelada, ainda não provisionada
+### Topologia HML modelada
 
 ```mermaid
 flowchart TB
-    Operator["Operação
-acesso administrativo privado"] -.-> EKS
-    subgraph Account["Conta e região AWS a configurar"]
-        State["Backend S3 + KMS
-bootstrap e estado restrito"]
-        ECR["ECR
-nomes fornecidos por entrada"]
-        Files["S3 de arquivos
-sem expiração automática"]
+    Runner["GitHub Actions\nOIDC após bootstrap inicial"] --> Foundation
+    Runner --> Plan["Terraform\nAPIs AWS"]
+    subgraph Account["Conta e região da organização"]
+        Foundation["CloudFormation\nS3/KMS de estado e entrega\nroles OIDC"]
+        ECR["ECR\nnomes recebidos por configuração"]
+        Files["S3 de originais e ZIPs\nKMS e sem expiração automática"]
         subgraph Network["VPC e zonas configuradas"]
-            NAT["NAT compartilhado por padrão
-NAT por zona opcional"]
-            subgraph EKS["EKS por entrada do mapa clusters"]
-                Control["Controle privado
-hml-1 inicial"]
-                System["Grupo de sistema
-capacidade inicial ilustrativa"]
-                Extraction["Grupo de extração
-desejado zero; sem autoscaler"]
+            NAT["NAT compartilhado por padrão\nsaída para serviços externos"]
+            Build["CodeBuild temporário\nsem entrada pública"]
+            subgraph EKS["EKS por alias de cluster"]
+                Control["API server privado"]
+                System["Nós de sistema\nArgo, observabilidade e addons"]
+                Extraction["Nós de extração\ndesejado zero inicialmente"]
             end
-            DB["RDS PostgreSQL privado
-Single-AZ inicial"]
-            MQ["Amazon MQ RabbitMQ privado
-SINGLE_INSTANCE inicial"]
+            DB["RDS PostgreSQL privado\nSingle-AZ inicial"]
+            MQ["Amazon MQ RabbitMQ privado\nSINGLE_INSTANCE inicial"]
         end
-        DBSecret["Secrets Manager
-senha administrativa RDS"]
+        Secrets["Secrets Manager\nRDS e integração do bootstrap"]
     end
+    Build --> Control
+    Build --> Secrets
+    Build --> NAT
     EKS --> DB
     EKS --> MQ
-    EKS -. "IAM por workload pendente" .-> Files
-    EKS -. "publicação e acesso a validar" .-> ECR
-    EKS --> NAT
-    DB --> DBSecret
+    EKS -->|"Pod Identity com permissões explícitas"| Files
+    EKS -->|"imagens a publicar e validar"| ECR
+    System --> NAT
+    NAT --> Cloud["Grafana Cloud existente\nmétricas, logs e traces"]
+    DB --> Secrets
 ```
 
-Todos os clusters do root HML compartilham VPC, banco, broker e buckets. Configurar múltiplas zonas não torna os defaults Single-AZ/SINGLE_INSTANCE altamente disponíveis. Não há balanceamento entre clusters, service mesh, WAF, NLB ou API Gateway implementado nesta base.
+Configurar múltiplas zonas não torna os defaults RDS Single-AZ/MQ SINGLE_INSTANCE altamente disponíveis. O NAT compartilhado também concentra a saída em uma zona. A [capacidade inicial](../terraform/README.md) e suas sobrescritas são explícitas; mudar disponibilidade e quantidade altera o custo.
 
-### Ownership e fronteiras
+## Ownership e segurança
 
 | Responsável | Recursos e decisões |
 | --- | --- |
-| Terraform | Rede, EKS, grupos de nós, serviços de dados, ECR e estado remoto |
-| Administração/bootstrap | Credenciais, destinos Argo, namespaces, controlador/CRDs, Gateway, políticas e identidade AWS |
-| Argo CD após bootstrap | Recursos namespaced permitidos pelo AppProject e gerados pelo chart |
-| Aplicação | Imagem/digest, configuração sem segredos, orçamento, probes, ciclo de execução e recuperação |
+| CloudFormation foundation | Backend S3/KMS, artefatos de entrega, provider OIDC criado/reutilizado e roles de plano/aplicação |
+| Terraform HML | Rede, EKS/addons/grupos, banco/broker, S3 de arquivos, ECR, Pod Identity e CodeBuild |
+| Bootstrap scripts/Helm | metrics-server, Argo, observabilidade, namespaces e políticas administrativas |
+| Argo CD | Recursos de workloads permitidos pelo projeto, com sincronização manual |
+| Aplicação | Imagem/digest, configuração sem segredos, probes, orçamento, processamento e recuperação |
+| Organização/operação | Entradas e segredos, acesso administrativo, quotas, custos e regras de proteção do Git |
 
-Um mesmo recurso não deve ser reconciliado simultaneamente por Terraform, scripts manuais e Argo CD. O token Kubernetes fica desmontado por padrão no chart; identidade de workload e seus tokens projetados exigem uma extensão validada, não apenas uma annotation de ServiceAccount.
+Um mesmo objeto não deve ser reconciliado simultaneamente por Terraform, scripts e Argo. A [ADR de bootstrap](adrs/0001-bootstrap-remoto.md) define por que a foundation usa estado persistente CloudFormation em vez de estado Terraform local efêmero.
 
-## Critérios antes do primeiro deploy
+As credenciais iniciais são usadas apenas para criar/atualizar a foundation. Depois, OIDC permite sessões temporárias com roles distintas. O plano fica em S3 privado/KMS, com versão e hash; não é artifact do GitHub. A role de aplicação é privilegiada para provisionar infraestrutura, portanto a proteção da `main` e a revisão das permissões continuam essenciais.
 
-1. Revisar conta, região, versões, disponibilidade regional, custos e plano real.
-2. Preparar backend/lock e acesso privado de administração, com estado protegido.
-3. Provisionar dependências e identidades mínimas por workload, sem distribuir credenciais administrativas às aplicações.
-4. Publicar e proteger a tag do chart escolhido e publicar imagens verificadas por digest.
-5. Instalar Argo CD, registrar/autorizar destino, configurar leitura Git e revisar descoberta opt-in.
-6. Configurar segredos, certificados, capacidade, probes e, quando necessário, Gateway/API de métricas.
-7. Revisar o diff e sincronizar manualmente; comprovar conectividade, telemetria, recuperação e rollback no ambiente.
+Pod Identity vincula permissões S3/Secret a cluster, namespace e ServiceAccount. Isso não implementa adapters AWS nem elimina a necessidade de SDK/configuração compatíveis nas aplicações. O segredo administrativo RDS não deve ser distribuído como usuário comum. O mTLS do serviço de mídia depende da identidade do certificado validada pela aplicação; terminar TLS em um futuro mesh/proxy requer revisão desse contrato e das probes.
 
-A arquitetura acima documenta o código existente e o caminho operacional previsto. Não aprova provisionamento, gasto, exposição pública ou habilitação de autoscalers.
+O CodeBuild precisa de saída HTTPS para serviços AWS, GitHub, Helm e Grafana Cloud. A regra 443 pública possui exceção de scan explícita e restrita a esse recurso; DNS aponta para o resolver privado, não há ingresso e as demais verificações continuam obrigatórias. Essa exceção deve ser revista se houver proxy/controle de egress próprio. Não há proxy adicional nesta base. Consulte a [exceção de segurança versionada](../.trivyignore.yaml).
+
+## Observabilidade e prontidão
+
+O collector envia OTLP ao Grafana Cloud e coleta métricas/eventos/logs Kubernetes. O bootstrap aguarda o Operator e o collector, envia uma métrica sintética, um log JSON e um span correlacionados, e consulta os três produtos da stack. Sem esses sinais, o bootstrap falha. A [documentação de observabilidade](../observability/README.md) distingue token de ingestão, token de API e o dashboard próprio do app Kubernetes Monitoring Cloud.
+
+A prova não substitui as métricas de negócio nem a instrumentação das aplicações. Antes de habilitar os workloads, são necessárias imagens ECR/digests, profiles remotos/S3, usuários de banco/broker, segredos e certificados, probes, capacidade e testes funcionais no ambiente. O nó de sistema inicial atende a uma instalação mínima; revisar consumo e margem antes de habilitar aplicações. O grupo de extração começa em zero e precisa de capacidade explícita.
+
+## Próximos marcos
+
+1. Cadastrar as entradas da organização, promover esta revisão e revisar o primeiro plano real.
+2. Executar foundation/provisionamento/bootstrap e comprovar os três sinais no Grafana Cloud.
+3. Preparar imagens, configurações remotas e identidades/credenciais de cada aplicação.
+4. Habilitar um workload por vez, revisar o diff e sincronizar manualmente.
+5. Testar a jornada coordenada, falhas/retomada, rollback e uso de recursos antes de autoscaling.
+6. Implementar exposição pública, alertas e demais componentes de operação conforme o escopo aprovado.
+
+A arquitetura documenta a implementação e o caminho operacional. Não afirma recursos provisionados, autorização de gasto ou validação funcional de HML.

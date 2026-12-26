@@ -16,6 +16,7 @@ module "eks" {
   admin_principal_arns = var.admin_principal_arns
   public_access_cidrs  = each.value.public_access_cidrs
   node_pools           = each.value.node_pools
+  addon_versions       = var.eks_addon_versions
   tags                 = {}
 }
 
@@ -37,4 +38,38 @@ module "data" {
   s3_bucket_names               = var.artifact_bucket_names
   ecr_repositories              = var.ecr_repositories
   tags                          = {}
+}
+
+
+module "cluster_bootstrap" {
+  count          = var.delivery_artifact_bucket == null ? 0 : 1
+  source         = "../../modules/cluster-bootstrap"
+  name           = "${var.name_prefix}-bootstrap"
+  aws_region     = var.aws_region
+  aws_account_id = var.aws_account_id
+  vpc_id         = module.network.vpc_id
+  vpc_cidr       = var.vpc_cidr
+  subnet_ids     = module.network.private_subnet_ids
+  clusters = { for name, cluster in module.eks : name => {
+    name                       = cluster.cluster_name
+    endpoint                   = cluster.endpoint
+    certificate_authority_data = cluster.certificate_authority_data
+    node_security_group_id     = cluster.node_security_group_id
+  } }
+  artifact_bucket_name = var.delivery_artifact_bucket
+  artifact_kms_key_arn = var.delivery_artifact_key_arn
+}
+
+module "workload_identity" {
+  for_each        = var.workload_identities
+  source          = "../../modules/workload-identity"
+  name            = "${var.name_prefix}-${each.key}"
+  aws_region      = var.aws_region
+  aws_account_id  = var.aws_account_id
+  cluster_name    = module.eks[each.value.cluster].cluster_name
+  namespace       = each.value.namespace
+  service_account = each.value.service_account
+  s3_permissions  = each.value.s3_permissions
+  secret_arns     = each.value.secret_arns
+  s3_kms_keys     = { for bucket in keys(each.value.s3_permissions) : bucket => module.data.object_key_arn if contains(values(var.artifact_bucket_names), bucket) }
 }

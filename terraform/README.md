@@ -1,85 +1,81 @@
 # Terraform de homologação
 
-## Estrutura
+## Estrutura e ownership
 
-- bootstrap prepara o bucket e a chave KMS do estado remoto.
-- environments/hml compõe rede, clusters EKS e serviços de dados.
-- modules contém as implementações compartilhadas.
+- `environments/hml` compõe rede, clusters EKS, serviços de dados, identidades e bootstrap privado.
+- `modules` contém as implementações compartilhadas e testes simulados.
+- A foundation S3/KMS/OIDC é mantida por CloudFormation em [foundation/hml.json](../foundation/hml.json), fora deste root Terraform.
 
-Esta entrega contém código de infraestrutura e testes com provider simulado. Nenhum recurso AWS foi criado e nenhum plano contra uma conta real foi executado.
+O caminho oficial de execução é o [workflow manual de HML](../docs/delivery.md). Ele prepara as variáveis a partir da organização, consulta compatibilidade regional, configura o backend e protege plano/inventário no S3. Não exige criar arquivos `terraform.tfvars` e `backend.hcl` no runner. Os exemplos locais continuam ilustrativos para operadores; não são outro bootstrap.
 
-## Entradas obrigatórias
+Esta entrega foi validada com providers simulados. Nenhum recurso AWS foi criado e nenhum plano real foi executado durante seu desenvolvimento.
 
-Informe conta, região, zonas, role ou usuário IAM administrativo, versões EKS/PostgreSQL/RabbitMQ e nomes globais dos buckets. Os valores em terraform.tfvars.example são ilustrativos. Antes de usá-los, consulte a disponibilidade regional, permissões e quotas da conta. A conta deve corresponder à identidade usada pelo provider.
+## Entradas e proteção de segredos
 
-A senha RabbitMQ deve ser fornecida por TF_VAR_mq_password a partir de um mecanismo externo de segredos. Evite digitá-la em argumentos, arquivos versionados ou logs. O provider AWS mantém essa senha no estado, embora Terraform a oculte na saída. A senha PostgreSQL é gerenciada pelo RDS no Secrets Manager.
+O workflow exige conta/região e deriva os buckets globais do prefixo, conta e região. Escolhe versões/zonas compatíveis quando omitidas; sobrescritas aprovadas ficam em `FRAMORYX_HML_CONFIG_JSON`. Um mapa `clusters` explícito deve ter a mesma quantidade informada em `cluster_count`.
 
-## Backend e bootstrap
+A senha RabbitMQ chega por `TF_VAR_mq_password`, a partir do segredo `MQ_PASSWORD`. O provider mantém a senha no estado/plano, embora a saída seja sensível. O RDS gerencia sua senha administrativa no Secrets Manager. Usuários específicos de banco/broker e a entrega das credenciais das aplicações permanecem responsabilidade da etapa de aplicação; não distribuir o segredo administrativo do banco.
 
-O bootstrap começa com estado local para resolver a criação inicial do backend. Seu estado deve ser armazenado com acesso restrito e incorporado ao procedimento de backup ou migração definido pelo operador. Bucket e chave têm proteção contra destruição, versionamento, bloqueio público e criptografia KMS. Exclusão exige revisão explícita do código de proteção.
+Os tokens Grafana/GitHub não são variáveis Terraform. Terraform cria apenas os metadados dos três segredos; o workflow grava seus valores no Secrets Manager depois do apply. O CodeBuild obtém essas referências para o bootstrap.
 
-O ambiente HML usa backend S3 com lockfile nativo. Copie backend.hcl.example para backend.hcl e configure bucket, conta, região e ARN da chave gerados pelo bootstrap. O executor precisa de permissões no objeto de estado, no lockfile, no bucket e na chave KMS. Não conceda acesso ao estado às aplicações.
+## Backend e planos
+
+CloudFormation mantém buckets e chaves KMS separados para estado e artefatos de entrega, além de roles OIDC. Isso elimina estado local de bootstrap em runner efêmero. A [ADR de bootstrap](../docs/adrs/0001-bootstrap-remoto.md) define esse limite. O antigo root `terraform/bootstrap` foi substituído; não o execute nem importe os mesmos recursos em outro estado.
+
+HML usa backend S3 com lockfile nativo. Os buckets têm criptografia KMS, bloqueio público e versionamento. Estado não recebe expiração; planos/bundles de entrega têm retenção curta. As aplicações não recebem acesso ao estado. As permissões do CodeBuild limitam a leitura ao prefixo de bundles de bootstrap, sem acesso aos planos sensíveis.
+
+O workflow `plan` salva o arquivo binário e seu manifesto com VersionId e SHA-256. Em uma execução `apply`, o job de plano produz um novo arquivo e o job seguinte aplica exatamente essa versão, conferindo conta, região, foundation e commit. Não há aprovação externa entre esses jobs. Uma execução anterior de `plan` serve para revisão, não como arquivo automaticamente promovido. Exclusões/substituições são bloqueadas por padrão; `allow_deletions` exige opção explícita.
 
 ## Validação sem AWS
 
-Execute a partir da raiz do repositório:
+A partir da raiz do repositório:
 
 ```sh
 terraform fmt -check -recursive terraform
-terraform -chdir=terraform/bootstrap init -backend=false
-terraform -chdir=terraform/bootstrap validate
-terraform -chdir=terraform/bootstrap test
-terraform -chdir=terraform/environments/hml init -backend=false
+terraform -chdir=terraform/environments/hml init -backend=false -input=false -lockfile=readonly
 terraform -chdir=terraform/environments/hml validate
 terraform -chdir=terraform/environments/hml test
+terraform -chdir=terraform/modules/cluster-bootstrap init -backend=false -input=false -lockfile=readonly
+terraform -chdir=terraform/modules/cluster-bootstrap validate
+terraform -chdir=terraform/modules/cluster-bootstrap test
+terraform -chdir=terraform/modules/workload-identity init -backend=false -input=false -lockfile=readonly
+terraform -chdir=terraform/modules/workload-identity validate
+terraform -chdir=terraform/modules/workload-identity test
 ```
 
-Os testes usam mock_provider e command=plan. A CI instala ferramentas por checksum, utiliza o lockfile do provider e executa essa validação sem credenciais AWS.
+Os testes usam `mock_provider` e `command=plan`, sem credenciais AWS. A CI instala ferramentas por checksum, usa lockfiles, valida a foundation com cfn-lint e executa scans de segurança. Testes simulados não verificam quotas, capacidade regional, IAM efetivo, conectividade privada ou custos.
 
-## Preparação do plano real
+## Capacidade e disponibilidade iniciais
 
-Depois de revisar conta, custo e variáveis, configure as credenciais externas da sessão e o backend. Para uma cópia já inicializada sem backend, use reconfigure.
-
-```sh
-terraform -chdir=terraform/environments/hml init -reconfigure -backend-config=backend.hcl
-terraform -chdir=terraform/environments/hml plan -var-file=terraform.tfvars -out=hml.tfplan
-```
-
-O plano contém informações sensíveis e precisa de armazenamento restrito. A CI desta entrega não executa apply, destroy, autenticação AWS ou promoção automática de infraestrutura. A execução de um plano real ainda depende da configuração da conta e da revisão operacional.
-
-## Decisões iniciais de capacidade e disponibilidade
-
-| Item | Proposta inicial HML | Consequência |
+| Item | Padrão HML | Consequência |
 | --- | --- | --- |
-| Clusters | Mapa com hml-1 | Outras entradas criam novos controles EKS e novos custos |
-| Nós de sistema | Um nó t3.medium | Serviços ficam concentrados nesse nó inicialmente |
-| Grupo de extração | t3.large, desejado zero, mínimo zero | Exige ajuste explícito antes de receber workloads |
-| NAT | Um gateway compartilhado | Falha da AZ do NAT afeta a saída das outras zonas |
-| PostgreSQL | db.t4g.micro, Single-AZ | Sem standby de disponibilidade |
-| RabbitMQ | mq.t3.micro, SINGLE_INSTANCE | Manutenção ou falha interrompe o broker |
-| Volumes dos nós | gp3 criptografado | Disco local continua sujeito à política de recuperação |
-| Retenção de logs EKS/PostgreSQL | 14 dias | Ajustar conforme necessidade de operação |
+| Clusters | Um alias `hml-1` | Mais entradas criam controles EKS e custos adicionais |
+| Nós de sistema | Um nó `t3.medium` | Argo/observabilidade/addons precisam caber; ajustar após revisão e medição |
+| Grupo de extração | `t3.large`, desejado/mínimo zero | Exige habilitação de capacidade antes dos workloads |
+| NAT | Um gateway compartilhado | Falha da AZ afeta a saída das outras zonas |
+| PostgreSQL | `db.t4g.micro`, Single-AZ | Sem standby de disponibilidade |
+| RabbitMQ | `mq.t3.micro`, `SINGLE_INSTANCE` | Falha/manutenção interrompe o broker |
+| Volumes dos nós | gp3 criptografado | Disco local segue o ciclo de vida dos nós |
+| Logs EKS/PostgreSQL | 14 dias | Revisar necessidade operacional |
 
-Esses tamanhos são propostas técnicas para estimativa e medição. Créditos, orçamento e disponibilidade não foram verificados. NAT por AZ, RDS Multi-AZ e RabbitMQ com três zonas são opções explícitas que alteram o custo.
+Disponibilidade dos tamanhos depende da região e da conta. NAT por AZ, RDS Multi-AZ e RabbitMQ com três zonas são opções explícitas com custo adicional. Todos os clusters deste root compartilham região, VPC, banco, broker e buckets; não há isolamento de ambiente ou failover entre clusters.
 
-Todos os clusters deste root compartilham região, VPC, banco, broker e buckets. Isso prepara múltiplos clusters de HML, sem implementar ambientes isolados, rede entre regiões, mesh ou recuperação entre clusters.
+## Acesso, identidade e operação
 
-## Operação dos componentes
+O caminho automatizado mantém o EKS privado. GitHub usa as APIs AWS; CodeBuild executa temporariamente dentro da VPC para alcançar o API server. O build possui access entry EKS e permissões administrativas de bootstrap. Os demais acessos administrativos são ARNs estáveis da conta; o criador do cluster não recebe acesso implícito. O operador que usar kubectl fora do build precisa de conectividade autorizada à VPC.
 
-O endpoint EKS é privado por padrão. Administração e bootstrap Kubernetes exigem conectividade com a VPC. A exposição pública opcional exige CIDRs explícitos. Os acessos administrativos são concedidos aos principals informados; o criador não recebe acesso implícito.
+Os grupos usam AL2023 x86_64. Terraform controla min/max/desired e instala versões compatíveis dos addons VPC CNI, CoreDNS, kube-proxy e Pod Identity Agent. Não há autoscaler de nós, KEDA ou VPA. A política CNI continua associada ao node role.
 
-Os grupos EKS usam AL2023 x86_64. Selecione tipos de instância dessa arquitetura. Terraform controla min/max/desired nesta base. Nenhum autoscaler de nós foi instalado. A política CNI está associada ao node role; separar essa identidade é uma evolução do bootstrap.
+`workload_identities` gera role e associação Pod Identity vinculadas a cluster, namespace e ServiceAccount, com permissões explícitas de S3/Secrets Manager. A aplicação precisa usar a ServiceAccount correta e um SDK compatível com essa identidade. A associação IAM não implementa um adapter S3 nem torna uma aplicação automaticamente pronta para AWS.
 
-O EKS usa uma chave KMS por cluster para os secrets; o backend possui uma chave própria. Essas chaves acrescentam custo ao ambiente. Os logs gerais do Amazon MQ são gerenciados pelo serviço e sua retenção ainda precisa de configuração operacional.
+Os serviços de dados aceitam os security groups dos nós configurados, em PostgreSQL 5432 e RabbitMQ AMQPS 5671. A console do broker não tem regra de entrada. TLS, certificados, usuários e permissões das aplicações precisam de configuração própria. Mudanças dos usuários RabbitMQ exigem procedimento específico, porque o provider não detecta integralmente essas alterações.
 
-Os serviços de dados aceitam conexões dos security groups dos nós dos clusters configurados. O PostgreSQL usa 5432 e RabbitMQ AMQPS 5671. As aplicações precisam de usuários e permissões próprios, configuração TLS adequada e entrega externa de credenciais. O segredo administrativo do RDS não deve ser usado como credencial compartilhada das aplicações. A console do broker não tem regra de entrada nesta base.
+Não há expiração automática dos buckets de arquivos. A política de retenção de originais/ZIPs depende dos estados do produto. A limpeza ECR atinge imagens sem tag; preservar tags dos digests necessários a rollback. Uma remoção autorizada do RDS exige snapshot final com identificador único.
 
-A mudança de usuários RabbitMQ exige procedimento próprio, porque o provider não detecta integralmente alterações desses usuários. O snapshot final do PostgreSQL precisa de nome único quando ocorrer uma remoção autorizada. Alterações de versão e classe precisam respeitar as combinações aceitas pela AWS.
+Cada EKS possui chave KMS; estado, artefatos de entrega e arquivos originais/ZIPs também usam chaves próprias. O acesso KMS das identidades de arquivos é limitado ao uso por S3 e ao contexto dos buckets autorizados. Os logs gerais do Amazon MQ são gerenciados pelo serviço e sua retenção ainda exige configuração operacional. Esses recursos, além de NAT/EKS/banco/broker/nós, acrescentam custo. Para ampliar a capacidade, sobrescreva `clusters.<alias>.node_pools` no JSON da organização, mantendo os pools e labels necessários ao destino do worker.
 
-Os buckets de arquivos não recebem expiração automática nesta base. A expiração de originais e ZIPs depende do estado dos jobs e da disponibilidade de cada recurso. A limpeza de imagens ECR atinge somente imagens sem tag; preserve tags dos digests implantados e necessários para rollback.
+## Componentes instalados e etapas de aplicação
 
-## Integrações posteriores
+O bootstrap instala metrics-server, Argo CD, observabilidade e a prova canário no Grafana Cloud. Os manifests administrativos e Helm não ficam sob reconciliação simultânea do Terraform e do Argo. Consulte [GitOps](../gitops/README.md) e [observabilidade](../observability/README.md).
 
-Ainda faltam identidades AWS por workload, usuários específicos do banco/broker, bootstrap Argo CD, segredos e certificados, Gateway/controlador, API Gateway/WAF, observabilidade operacional e testes ponta a ponta. Os outputs fornecem referências de infraestrutura, sem instalar os workloads do chart.
-
-O chart0.2.0 oferece nodeSelector e tolerations para direcionar o worker ao grupo de extração. A configuração HML do worker usa o label/taint framoryx.io/workload=extraction. O grupo permanece com desired_size zero nesta base; é necessário habilitar capacidade por revisão antes de ativar o workload. Requests/limits de ephemeral-storage e scratch são configurados na aplicação, separadamente do disco EBS dos nós.
+Publicação ECR das aplicações, profiles remotos, segredos/certificados de produto, DNS/Gateway/entrada pública e validação funcional ainda têm etapas próprias. O chart `0.2.0` permite direcionar o worker ao grupo de extração com `nodeSelector`/tolerations; `desired_size=0` deve ser revisto antes da adesão. Requests/limits de ephemeral-storage e scratch da aplicação são independentes do tamanho EBS dos nós.
