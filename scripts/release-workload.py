@@ -5,6 +5,14 @@ from pathlib import Path
 import re
 import subprocess
 
+REPOSITORY = "Framoryx/framoryx-platform"
+RELEASES = Path(__file__).resolve().parents[1] / "kubernetes/workload-releases.json"
+REMOTES = {
+    "https://github.com/" + REPOSITORY,
+    "https://github.com/" + REPOSITORY + ".git",
+    "git@github.com:" + REPOSITORY + ".git",
+}
+
 
 def git(*args, check=True):
     return subprocess.run(["git", *args], check=check, capture_output=True, text=True)
@@ -16,9 +24,11 @@ def main():
         or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
     ):
         raise SystemExit("Publicação de chart exige workflow manual na main.")
-    versions = json.loads(
-        (Path(__file__).parents[1] / "foundation/workload-releases.json").read_text()
-    )
+    if os.environ.get("GITHUB_REPOSITORY") != REPOSITORY:
+        raise SystemExit("Publicação de chart permitida somente em " + REPOSITORY + ".")
+    if git("remote", "get-url", "origin", check=False).stdout.strip() not in REMOTES:
+        raise SystemExit("O remoto origin não corresponde a " + REPOSITORY + ".")
+    versions = json.loads(RELEASES.read_text())
     git("fetch", "origin", "main", "--tags")
     for version, commit in versions.items():
         if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not re.fullmatch(
