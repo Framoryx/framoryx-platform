@@ -1,7 +1,7 @@
-# Referências estáticas de HML
+# GitOps de HML
 
-`project.yaml`, `applicationset.yaml` e `kustomization.yaml` preservam os exemplos estáticos usados para validar o contrato GitOps. Eles representam apenas o destino `hml-1`/`framoryx-hml` e não incorporam todos os filtros e controles do bootstrap atual.
+Este diretório não contém manifestos aplicáveis. O AppProject `framoryx-hml` e o ApplicationSet de cada cluster são gerados pelo bootstrap a partir do inventário entregue pela foundation, com o alias do cluster, os namespaces aprovados, as versões suportadas do chart e o filtro de workloads habilitados.
 
-O caminho oficial é o [workflow de HML](../../docs/delivery.md), que gera esses recursos a partir do inventário aplicado, por cluster, com namespaces autorizados e seleção de versão/cluster/workload habilitado. Não aplique estes exemplos sobre o AppProject/ApplicationSet criado pelo bootstrap; isso removeria parte da configuração gerada.
+Manter uma cópia estática criaria uma segunda definição divergente. Para inspecionar o resultado, consulte os objetos no cluster ou as funções `project_manifest` e `applicationset_manifest` em [scripts/bootstrap-kubernetes.py](../../scripts/bootstrap-kubernetes.py), cobertas pelos testes.
 
-Consulte o [guia GitOps](../README.md) para descoberta, leitura de Git privado, adesão, sincronização e remoção. Estes arquivos não instalam Argo CD, não entregam segredos e não comprovam integração real.
+Consulte o [guia GitOps](../README.md) para descoberta, leitura de Git privado, adesão, sincronização e remoção.

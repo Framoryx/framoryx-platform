@@ -1,6 +1,6 @@
 # Descoberta das aplicações
 
-A plataforma descobre aplicações pela organização GitHub, sem catálogo fixo de serviços. O [bootstrap de HML](../docs/delivery.md) instala um Argo CD por cluster e gera AppProject/ApplicationSet a partir do inventário Terraform aplicado. Os arquivos de [hml/](hml/README.md) são referências estáticas de contrato; não são o ponto oficial de instalação e não devem sobrescrever os recursos gerados pelo bootstrap.
+A plataforma descobre aplicações pela organização GitHub, sem catálogo fixo de serviços. O [bootstrap](../docs/delivery.md) instala um Argo CD por cluster e gera AppProject/ApplicationSet a partir do inventário entregue pela foundation. Não há manifestos estáticos concorrentes em [hml/](hml/README.md).
 
 A implementação está pronta para a primeira execução; a integração com GitHub, API server e Git privado ainda precisa da evidência desse ambiente. Testes/renderização não comprovam a descoberta real.
 
@@ -8,15 +8,15 @@ A implementação está pronta para a primeira execução; a integração com Gi
 
 O ApplicationSet consulta a branch padrão dos repositórios da organização do repositório de plataforma. Participam os repositórios com o topic exato `framoryx-deploy` e o arquivo `deploy/config.yaml`. Atribuir esse topic deve ficar sob controle dos responsáveis pela plataforma.
 
-O gerador SCM descobre o SHA; o gerador Git lê o arquivo nesse mesmo SHA. O template combina o chart compartilhado, pela tag `workload-<template.version>`, com os values da aplicação fixados no SHA descoberto. O bootstrap aceita as versões declaradas em [kubernetes/charts.json](../kubernetes/charts.json), atualmente `0.1.0` e `0.2.0`. O workflow inicial publica as referências de [foundation/workload-releases.json](../foundation/workload-releases.json) somente quando seus commits pertencem ao histórico aprovado, sem sobrescrever tags existentes. Proteja as tags `workload-*` contra alteração/remoção.
+O gerador SCM descobre o SHA; o gerador Git lê o arquivo nesse mesmo SHA. O template combina o chart compartilhado, pela tag `workload-<template.version>`, com os values da aplicação fixados no SHA descoberto. O bootstrap aceita as versões declaradas em [kubernetes/charts.json](../kubernetes/charts.json), atualmente `0.1.0` e `0.2.0`. O workflow manual **Publicar versões do chart de workload** publica as referências de [kubernetes/workload-releases.json](../kubernetes/workload-releases.json) somente neste repositório, na `main`, quando seus commits pertencem ao histórico aprovado e sem sobrescrever tags existentes. Proteja as tags `workload-*` contra alteração/remoção.
 
-O bootstrap seleciona apenas `deployment.enabled: true`, o alias do cluster local e namespaces/versões autorizados. Portanto, uma configuração desabilitada não gera uma nova Application nesse caminho automatizado. Os exemplos estáticos antigos de `hml/` não incluem todos esses filtros.
+O bootstrap seleciona apenas `deployment.enabled: true`, o alias do cluster local e namespaces/versões autorizados. Portanto, uma configuração desabilitada não gera uma nova Application nesse caminho automatizado.
 
 A branch padrão é a origem efetiva de HML neste recorte. Uma alteração apenas em feature/develop valida a configuração na CI, mas não altera a origem observada se a branch padrão for outra. Produção e promoção entre ambientes terão fluxo próprio. Publicação de imagens ECR e PRs automáticas de digest continuam fora da implementação atual.
 
 ## Bootstrap e permissões
 
-Por cluster, o processo instala o chart Argo fixado por versão/checksum, cria os namespaces `argocd`, `observability` e `framoryx-hml`, e adiciona os namespaces declarados nas identidades daquele cluster. Registra o cluster local pelo alias, como `hml-1`, sem acesso cruzado aos outros clusters. O AppProject `framoryx-hml` só permite esse destino e os namespaces do inventário.
+Por cluster, o processo instala o chart Argo fixado por versão/checksum, cria os namespaces `argocd` e `observability` e os namespaces aprovados pela foundation para aquele cluster, por padrão `framoryx-hml`. Registra o cluster local pelo alias, como `hml-1`, sem acesso cruzado aos outros clusters. O AppProject `framoryx-hml` só permite esse destino e os namespaces aprovados. A lista não é derivada das identidades IAM dos workloads.
 
 O Secret `github-discovery` fornece o token de SCM. Outro Secret do tipo `repo-creds` entrega leitura de Git privado ao repo-server, para a organização autorizada. Ambos são criados fora do Git e recebem `GITHUB_DISCOVERY_TOKEN` via Secrets Manager/CodeBuild. O token precisa de leitura persistente dos repositórios participantes; o `GITHUB_TOKEN` de uma execução não é adequado.
 
@@ -26,14 +26,14 @@ O projeto permite os recursos de workload: Deployment, Service, ConfigMap, Servi
 
 A lista do projeto limita a sincronização, mas não substitui RBAC Kubernetes, políticas de admissão ou NetworkPolicy. Pods podem referenciar Secrets existentes em seu namespace; a ausência de Secret na lista não impede essa referência. Workloads do mesmo namespace compartilham seu domínio de confiança.
 
-A identidade AWS usa uma associação Pod Identity configurada pela plataforma para cluster/namespace/ServiceAccount e permissões explícitas. A configuração da aplicação não pode ampliar esse vínculo apenas com annotations. O namespace autorizado no AppProject também não concede, por si só, permissões AWS.
+A identidade AWS usa uma associação Pod Identity criada pelo `framoryx-infra-services` para cluster/namespace/ServiceAccount, com permissões explícitas e somente em namespace aprovado. A configuração da aplicação não pode ampliar esse vínculo apenas com annotations. O namespace autorizado no AppProject também não concede, por si só, permissões AWS.
 
 ## Adesão de uma aplicação
 
 1. Publicar a imagem verificada no ECR e preencher o digest real no `deploy/config.yaml`.
 2. Selecionar uma versão de chart publicada e validar o contrato usando a CI reutilizável.
-3. Configurar dependências, credenciais, certificados, probes e capacidade. Registrar uma identidade AWS na configuração da plataforma quando necessária.
-4. Confirmar que o alias/namespace existem e estão autorizados pelo bootstrap. Preparar Gateway/controlador somente se a rota for necessária.
+3. Configurar dependências, credenciais, certificados, probes e capacidade. Solicitar serviços AWS e identidade ao `framoryx-infra-services` quando necessários.
+4. Confirmar que o alias/namespace existem e estão aprovados pela foundation; um novo namespace exige mudança revisada na foundation e novo bootstrap. Preparar Gateway/controlador somente se a rota for necessária.
 5. Revisar `deployment.enabled`, atribuir o topic de adesão e promover o arquivo à branch padrão.
 6. Conferir a Application gerada, revisar seu diff e sincronizar manualmente. Verificar conectividade, logs/métricas/traces e comportamento funcional.
 

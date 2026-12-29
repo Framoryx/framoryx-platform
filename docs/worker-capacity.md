@@ -32,4 +32,4 @@ O perfil local usa arquivos temporários do pod. Aumentar recursos não muda sua
 
 - [Autoscaling Kubernetes](https://kubernetes.io/docs/concepts/workloads/autoscaling/)
 - [Vertical Pod Autoscaling](https://kubernetes.io/docs/concepts/workloads/autoscaling/vertical-pod-autoscale/)
-- [Base Terraform HML](../terraform/README.md)
+- [Base Terraform HML](https://github.com/Framoryx/framoryx-infra-foundation)

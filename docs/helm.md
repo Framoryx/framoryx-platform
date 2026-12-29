@@ -69,7 +69,7 @@ Use `scripts/validate-config.py` para validar localmente um arquivo externo ao r
 
 NodeSelector é um mapa de labels, e tolerations é uma lista de tolerâncias Kubernetes. Ambos têm valores vazios por padrão. O seletor restringe os nós elegíveis; a tolerância permite o taint indicado, mas depende também de labels, capacidade e demais condições do scheduler.
 
-O exemplo worker usa framoryx.io/workload=extraction e tolerância Equal/NoSchedule. Essa convenção corresponde ao grupo de extração da base Terraform HML. A escolha dos grupos não depende de catálogo de aplicações na plataforma.
+O exemplo worker usa framoryx.io/workload=extraction e tolerância Equal/NoSchedule. Essa convenção corresponde ao grupo de extração da base Terraform HML nos repositórios de infraestrutura. A escolha dos grupos não depende de catálogo de aplicações na plataforma.
 
 O grupo começa com desired_size zero e não possui autoscaler instalado. Antes de habilitar um workload que o selecione, aumente a capacidade por revisão do Terraform. Nenhum aumento de recursos é realizado por esta alteração de values.
 
