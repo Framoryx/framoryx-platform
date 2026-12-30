@@ -1,6 +1,6 @@
 # ADR 0001 — Foundation persistente e bootstrap privado de HML
 
-Status: implementada em código; primeira execução na AWS pendente.
+Status: substituída pela [ADR 0002](0002-separacao-repositorios-infra.md) quanto à localização e à separação dos states; primeira execução na AWS pendente.
 
 ## Contexto
 

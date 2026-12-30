@@ -24,7 +24,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from platform_cloud import (
+from platform_runtime import (
     CloudError,
     account_check,
     cloud_url,
@@ -41,7 +41,6 @@ OBSERVABILITY_CHARTS = REPOSITORY / "observability/charts.json"
 OBSERVABILITY_VALUES = REPOSITORY / "observability/values.yaml"
 GRAFANA_SCRIPT = REPOSITORY / "scripts/grafana-cloud.py"
 FIELD_MANAGER = "framoryx-bootstrap"
-PLATFORM_NAMESPACE = "framoryx-hml"
 ARGOCD_NAMESPACE = "argocd"
 OBSERVABILITY_NAMESPACE = "observability"
 OBSERVABILITY_RELEASE = "framoryx-observability"
@@ -93,6 +92,26 @@ CANARY_SERVICE = "framoryx-platform-validation"
 CANARY_METRIC = "framoryx.app.platform.canary"
 NAME_PATTERN = r"[a-z][a-z0-9-]{0,19}"
 NAMESPACE_PATTERN = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+ACCOUNT_PATTERN = r"[0-9]{12}"
+REGION_PATTERN = r"[a-z]{2}(?:-[a-z]+)+-[0-9]+"
+PREFIX_PATTERN = r"[a-z][a-z0-9-]{1,19}"
+COMMIT_PATTERN = r"[0-9a-f]{40}"
+SECURITY_GROUP_PATTERN = r"sg-[0-9a-f]{8,17}"
+INSTANCE_PATTERN = r"[0-9]{1,20}"
+DATASOURCE_PATTERN = r"[A-Za-z0-9_-]{1,128}"
+SCHEMA_VERSION = 1
+ORGANIZATION = "Framoryx"
+INFRASTRUCTURE_REPOSITORY = ORGANIZATION + "/framoryx-infra-foundation"
+PLATFORM_REPOSITORY = ORGANIZATION + "/framoryx-platform"
+INVENTORY_SCHEMA = REPOSITORY / "kubernetes/inventory.schema.json"
+INVENTORY_KEYS = [
+    "schemaVersion",
+    "infrastructure",
+    "platform",
+    "clusters",
+    "namespaces",
+    "grafana",
+]
 
 
 class Deadline:
@@ -170,113 +189,143 @@ def otlp_url(value):
     return url
 
 
+def exact_keys(value, required, optional=(), name="inventário"):
+    if not isinstance(value, dict):
+        raise CloudError("Seção do inventário deve ser um objeto: " + name)
+    keys = set(value)
+    if not set(required) <= keys or keys - set(required) - set(optional):
+        raise CloudError("Campos inesperados ou ausentes no inventário: " + name)
+    return value
+
+
+def source(value, repository, name):
+    exact_keys(value, ["repository", "commit"], name=name)
+    if value["repository"] != repository:
+        raise CloudError("Repositório não autorizado no inventário: " + name)
+    return {
+        "repository": repository,
+        "commit": text(value["commit"], COMMIT_PATTERN, "Commit inválido: " + name),
+    }
+
+
+def approved_namespaces(value, alias):
+    if not isinstance(value, list) or not value:
+        raise CloudError("Lista de namespaces vazia ou inválida: " + alias)
+    names = [
+        text(item, NAMESPACE_PATTERN, "Namespace inválido no cluster " + alias)
+        for item in value
+    ]
+    if len(set(names)) != len(names):
+        raise CloudError("Namespace duplicado no cluster " + alias)
+    reserved = set(names) & RESERVED_NAMESPACES
+    if reserved:
+        raise CloudError(
+            "Namespace reservado não pode receber workloads: "
+            + ", ".join(sorted(reserved))
+        )
+    return sorted(names)
+
+
 def validate_inventory(document):
     try:
-        config, outputs, grafana = (
-            document["config"],
-            document["outputs"],
-            document["grafana"],
+        exact_keys(document, INVENTORY_KEYS)
+        if (
+            type(document["schemaVersion"]) is not int
+            or document["schemaVersion"] != SCHEMA_VERSION
+        ):
+            raise CloudError("Versão do contrato de inventário não suportada.")
+        infrastructure = exact_keys(
+            document["infrastructure"],
+            ["accountId", "region", "namePrefix", "source"],
+            name="infrastructure",
         )
         account = text(
-            config["aws_account_id"], r"[0-9]{12}", "Conta AWS inválida no inventário."
+            infrastructure["accountId"],
+            ACCOUNT_PATTERN,
+            "Conta AWS inválida no inventário.",
         )
         region = text(
-            config["aws_region"],
-            r"[a-z]{2}(?:-[a-z]+)+-[0-9]+",
-            "Região AWS inválida no inventário.",
+            infrastructure["region"], REGION_PATTERN, "Região AWS inválida no inventário."
         )
         prefix = text(
-            config["name_prefix"],
-            r"[a-z][a-z0-9-]{1,19}",
+            infrastructure["namePrefix"],
+            PREFIX_PATTERN,
             "Prefixo inválido no inventário.",
         )
-        repository = text(
-            document["repository"],
-            r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}",
-            "Repositório GitHub inválido no inventário.",
+        origin = source(
+            infrastructure["source"], INFRASTRUCTURE_REPOSITORY, "infrastructure.source"
         )
-        commit = text(
-            document["commit"], r"[0-9a-f]{40}", "Commit inválido no inventário."
-        )
-        configured, provisioned = config["clusters"], outputs["clusters"]
-        identities = config.get("workload_identities") or {}
+        platform_source = source(document["platform"], PLATFORM_REPOSITORY, "platform")
+        provisioned, namespaces = document["clusters"], document["namespaces"]
         if (
-            not isinstance(configured, dict)
-            or not isinstance(provisioned, dict)
-            or not configured
-            or set(configured) != set(provisioned)
+            not isinstance(provisioned, dict)
+            or not isinstance(namespaces, dict)
+            or not provisioned
+            or set(provisioned) != set(namespaces)
         ):
             raise CloudError(
-                "Clusters configurados e provisionados divergem no inventário."
+                "Clusters e namespaces aprovados divergem no inventário."
             )
-        if not isinstance(identities, dict):
-            raise CloudError("Identidades de workload inválidas no inventário.")
-        namespaces = {key: {PLATFORM_NAMESPACE} for key in configured}
-        for identifier, identity in identities.items():
-            if (
-                not isinstance(identity, dict)
-                or identity.get("cluster") not in configured
-            ):
-                raise CloudError(
-                    "Identidade de workload aponta para cluster desconhecido: "
-                    + str(identifier)
-                )
-            namespace = text(
-                identity.get("namespace"),
-                NAMESPACE_PATTERN,
-                "Namespace de workload inválido: " + str(identifier),
-            )
-            text(
-                identity.get("service_account"),
-                r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?",
-                "ServiceAccount de workload inválida: " + str(identifier),
-            )
-            if namespace in RESERVED_NAMESPACES:
-                raise CloudError(
-                    "Namespace reservado não pode receber workloads: " + namespace
-                )
-            namespaces[identity["cluster"]].add(namespace)
         clusters = []
-        for key in sorted(configured):
+        for key in sorted(provisioned):
             text(key, NAME_PATTERN, "Alias de cluster inválido.")
-            item = provisioned[key]
-            if not isinstance(item, dict) or item.get("name") != prefix + "-" + key:
+            item = exact_keys(
+                provisioned[key],
+                [
+                    "name",
+                    "endpoint",
+                    "certificate_authority_data",
+                    "node_security_group_id",
+                ],
+                name="clusters." + key,
+            )
+            if item["name"] != prefix + "-" + key:
                 raise CloudError("Nome EKS não corresponde ao prefixo e alias: " + key)
             clusters.append(
                 {
                     "key": key,
                     "name": item["name"],
-                    "endpoint": endpoint(item.get("endpoint"), region),
-                    "certificate": certificate(item.get("certificate_authority_data")),
-                    "namespaces": sorted(namespaces[key]),
+                    "endpoint": endpoint(item["endpoint"], region),
+                    "certificate": certificate(item["certificate_authority_data"]),
+                    "node_security_group_id": text(
+                        item["node_security_group_id"],
+                        SECURITY_GROUP_PATTERN,
+                        "Security group dos nós inválido: " + key,
+                    ),
+                    "namespaces": approved_namespaces(namespaces[key], key),
                 }
             )
-        datasource_uids = grafana.get("datasource_uids", {})
-        if not isinstance(datasource_uids, dict) or set(datasource_uids) - {
-            "metrics",
-            "logs",
-            "traces",
-        }:
-            raise CloudError("Identificadores de fontes Grafana inválidos.")
+        grafana = exact_keys(
+            document["grafana"],
+            ["otlp_url", "instance_id", "stack_url"],
+            ["datasource_uids"],
+            name="grafana",
+        )
+        datasource_uids = exact_keys(
+            grafana.get("datasource_uids", {}),
+            [],
+            ["metrics", "logs", "traces"],
+            name="grafana.datasource_uids",
+        )
         for value in datasource_uids.values():
-            text(value, r"[A-Za-z0-9_-]{1,128}", "UID Grafana inválido.")
-        values = {
-            "aws_account_id": account,
-            "aws_region": region,
-            "name_prefix": prefix,
-        }
+            text(value, DATASOURCE_PATTERN, "UID Grafana inválido.")
         return {
-            "config": values,
+            "config": {
+                "aws_account_id": account,
+                "aws_region": region,
+                "name_prefix": prefix,
+            },
             "region": region,
-            "repository": repository,
-            "owner": repository.split("/")[0],
-            "commit": commit,
+            "repository": platform_source["repository"],
+            "owner": ORGANIZATION,
+            "commit": platform_source["commit"],
+            "infrastructure": origin,
             "clusters": clusters,
             "grafana": {
                 "otlp_url": otlp_url(grafana["otlp_url"]),
                 "instance_id": text(
                     grafana["instance_id"],
-                    r"[0-9]{1,20}",
+                    INSTANCE_PATTERN,
                     "Identificador Grafana Cloud inválido.",
                 ),
                 "stack_url": cloud_url(
@@ -285,7 +334,7 @@ def validate_inventory(document):
                     else "",
                     "stack",
                 ),
-                "datasource_uids": datasource_uids,
+                "datasource_uids": dict(datasource_uids),
             },
         }
     except (KeyError, TypeError, AttributeError):

@@ -40,55 +40,35 @@ ALLOY_UID = "4f1c2d3e-0000-4000-8000-000000000001"
 
 def inventory():
     return {
-        "config": {
-            "aws_account_id": "123456789012",
-            "aws_region": REGION,
-            "name_prefix": "framoryx-hml",
-            "clusters": {"hml-1": {"node_pools": {}}, "hml-2": {"node_pools": {}}},
-            "workload_identities": {
-                "api": {
-                    "cluster": "hml-1",
-                    "namespace": "example-hml",
-                    "service_account": "sample-api",
-                    "s3_permissions": [],
-                    "secret_arns": [],
-                },
-                "worker": {
-                    "cluster": "hml-2",
-                    "namespace": "worker-hml",
-                    "service_account": "sample-worker",
-                    "s3_permissions": [],
-                    "secret_arns": [],
-                },
+        "schemaVersion": 1,
+        "infrastructure": {
+            "accountId": "123456789012",
+            "region": REGION,
+            "namePrefix": "framoryx-hml",
+            "source": {
+                "repository": "Framoryx/framoryx-infra-foundation",
+                "commit": "c" * 40,
             },
         },
-        "outputs": {
-            "clusters": {
-                key: {
-                    "name": "framoryx-hml-" + key,
-                    "endpoint": "https://ABCDEF%d.gr7.us-east-1.eks.amazonaws.com"
-                    % index,
-                    "certificate_authority_data": CA,
-                    "node_security_group_id": "sg-1",
-                    "node_pools": [],
-                }
-                for index, key in enumerate(["hml-1", "hml-2"])
-            },
-            "bootstrap": {
-                "project_name": "framoryx-hml-bootstrap",
-                "role_arn": "arn:aws:iam::123456789012:role/x",
-                "grafana_secret_arn": "a",
-                "grafana_api_secret_arn": "b",
-                "github_secret_arn": "c",
-            },
+        "platform": {"repository": "Framoryx/framoryx-platform", "commit": "a" * 40},
+        "clusters": {
+            key: {
+                "name": "framoryx-hml-" + key,
+                "endpoint": "https://ABCDEF%d.gr7.us-east-1.eks.amazonaws.com" % index,
+                "certificate_authority_data": CA,
+                "node_security_group_id": "sg-0123456789abcdef%d" % index,
+            }
+            for index, key in enumerate(["hml-1", "hml-2"])
+        },
+        "namespaces": {
+            "hml-1": ["framoryx-hml", "example-hml"],
+            "hml-2": ["worker-hml", "framoryx-hml"],
         },
         "grafana": {
             "otlp_url": "https://otlp-gateway-prod-us-east-0.grafana.net/otlp",
             "instance_id": "123",
             "stack_url": "https://example.grafana.net",
         },
-        "repository": "Framoryx/framoryx-platform",
-        "commit": "a" * 40,
     }
 
 
@@ -171,40 +151,79 @@ class InventoryTest(Fixture):
         self.assertEqual(clusters["hml-1"]["name"], "framoryx-hml-hml-1")
         self.assertEqual(self.inventory["owner"], "Framoryx")
 
+    def test_normalized_inventory_keeps_sources_explicit(self):
+        self.assertEqual(self.inventory["repository"], "Framoryx/framoryx-platform")
+        self.assertEqual(self.inventory["commit"], "a" * 40)
+        self.assertEqual(
+            self.inventory["infrastructure"],
+            {"repository": "Framoryx/framoryx-infra-foundation", "commit": "c" * 40},
+        )
+        self.assertEqual(
+            self.inventory["config"],
+            {
+                "aws_account_id": "123456789012",
+                "aws_region": REGION,
+                "name_prefix": "framoryx-hml",
+            },
+        )
+        self.assertNotIn("workload_identities", json.dumps(self.inventory))
+
+    def test_datasource_uids_are_optional_and_restricted(self):
+        document = inventory()
+        document["grafana"]["datasource_uids"] = {"metrics": "prom_1", "logs": "loki-1"}
+        self.assertEqual(
+            BOOT.validate_inventory(document)["grafana"]["datasource_uids"],
+            {"metrics": "prom_1", "logs": "loki-1"},
+        )
+        self.assertEqual(self.inventory["grafana"]["datasource_uids"], {})
+
     def test_rejects_untrusted_inventory(self):
+        cluster = lambda doc: doc["clusters"]["hml-1"]
         mutations = {
-            "name": lambda doc: doc["outputs"]["clusters"]["hml-1"].update(
-                name="other-cluster"
-            ),
-            "http": lambda doc: doc["outputs"]["clusters"]["hml-1"].update(
+            "name": lambda doc: cluster(doc).update(name="other-cluster"),
+            "http": lambda doc: cluster(doc).update(
                 endpoint="http://abc.gr7.us-east-1.eks.amazonaws.com"
             ),
-            "region": lambda doc: doc["outputs"]["clusters"]["hml-1"].update(
+            "region": lambda doc: cluster(doc).update(
                 endpoint="https://abc.gr7.us-west-2.eks.amazonaws.com"
             ),
-            "host": lambda doc: doc["outputs"]["clusters"]["hml-1"].update(
-                endpoint="https://evil.example.com"
-            ),
-            "path": lambda doc: doc["outputs"]["clusters"]["hml-1"].update(
+            "host": lambda doc: cluster(doc).update(endpoint="https://evil.example.com"),
+            "path": lambda doc: cluster(doc).update(
                 endpoint="https://abc.gr7.us-east-1.eks.amazonaws.com/x"
             ),
-            "ca": lambda doc: doc["outputs"]["clusters"]["hml-1"].update(
+            "ca": lambda doc: cluster(doc).update(
                 certificate_authority_data="bm90LWEtY2VydA=="
             ),
-            "extra": lambda doc: doc["outputs"]["clusters"].update(
-                {"hml-9": doc["outputs"]["clusters"]["hml-1"]}
+            "security-group": lambda doc: cluster(doc).update(
+                node_security_group_id="sg-1"
             ),
-            "reserved": lambda doc: doc["config"]["workload_identities"]["api"].update(
-                namespace="kube-system"
+            "cluster-field": lambda doc: cluster(doc).update(token="x"),
+            "missing-field": lambda doc: cluster(doc).pop("node_security_group_id"),
+            "extra-cluster": lambda doc: doc["clusters"].update(
+                {"hml-9": copy.deepcopy(cluster(doc))}
             ),
-            "unknown": lambda doc: doc["config"]["workload_identities"]["api"].update(
-                cluster="hml-7"
+            "extra-namespaces": lambda doc: doc["namespaces"].update(
+                {"hml-9": ["framoryx-hml"]}
+            ),
+            "empty-clusters": lambda doc: (
+                doc.update(clusters={}),
+                doc.update(namespaces={}),
+            ),
+            "empty-namespaces": lambda doc: doc["namespaces"].update({"hml-1": []}),
+            "namespace-type": lambda doc: doc["namespaces"].update(
+                {"hml-1": "framoryx-hml"}
+            ),
+            "duplicate": lambda doc: doc["namespaces"].update(
+                {"hml-1": ["framoryx-hml", "framoryx-hml"]}
+            ),
+            "invalid-namespace": lambda doc: doc["namespaces"].update(
+                {"hml-1": ["Framoryx_HML"]}
             ),
             "alias": lambda doc: (
-                doc["config"]["clusters"].update({"HML;1": {}}),
-                doc["outputs"]["clusters"].update(
-                    {"HML;1": {"name": "framoryx-hml-HML;1"}}
+                doc["clusters"].update(
+                    {"HML;1": dict(cluster(doc), name="framoryx-hml-HML;1")}
                 ),
+                doc["namespaces"].update({"HML;1": ["framoryx-hml"]}),
             ),
             "otlp": lambda doc: doc["grafana"].update(
                 otlp_url="https://evil.example.com/otlp"
@@ -213,17 +232,101 @@ class InventoryTest(Fixture):
                 stack_url="http://example.grafana.net"
             ),
             "instance": lambda doc: doc["grafana"].update(instance_id="12a"),
-            "commit": lambda doc: doc.update(commit="HEAD"),
-            "repository": lambda doc: doc.update(repository="Framoryx/../x/y"),
+            "datasource": lambda doc: doc["grafana"].update(
+                datasource_uids={"profiles": "x"}
+            ),
+            "datasource-value": lambda doc: doc["grafana"].update(
+                datasource_uids={"metrics": "a/b"}
+            ),
+            "grafana-field": lambda doc: doc["grafana"].update(token="x"),
+            "commit": lambda doc: doc["platform"].update(commit="HEAD"),
+            "source-commit": lambda doc: doc["infrastructure"]["source"].update(
+                commit="A" * 40
+            ),
+            "platform-repository": lambda doc: doc["platform"].update(
+                repository="Framoryx/other-platform"
+            ),
+            "platform-owner": lambda doc: doc["platform"].update(
+                repository="Other/framoryx-platform"
+            ),
+            "source-repository": lambda doc: doc["infrastructure"]["source"].update(
+                repository="Framoryx/framoryx-infra-services"
+            ),
+            "account": lambda doc: doc["infrastructure"].update(accountId="12345"),
+            "prefix": lambda doc: doc["infrastructure"].update(namePrefix="X"),
+            "aws-region": lambda doc: doc["infrastructure"].update(region="mars"),
+            "infrastructure-field": lambda doc: doc["infrastructure"].update(
+                clusters={}
+            ),
+            "schema": lambda doc: doc.update(schemaVersion=2),
+            "schema-bool": lambda doc: doc.update(schemaVersion=True),
+            "schema-string": lambda doc: doc.update(schemaVersion="1"),
+            "legacy-config": lambda doc: doc.update(
+                config={"workload_identities": {}}
+            ),
             "missing": lambda doc: doc.pop("grafana"),
-            "type": lambda doc: doc["config"].update(clusters=["hml-1"]),
+            "type": lambda doc: doc.update(clusters=["hml-1"]),
         }
+        for namespace in sorted(BOOT.RESERVED_NAMESPACES):
+            mutations["reserved-" + namespace] = (
+                lambda doc, value=namespace: doc["namespaces"]["hml-1"].append(value)
+            )
         for name, mutate in mutations.items():
             with self.subTest(name):
                 document = inventory()
                 mutate(document)
                 with self.assertRaises(CloudError):
                     BOOT.validate_inventory(document)
+
+    def test_schema_matches_validator_contract(self):
+        schema = json.loads(BOOT.INVENTORY_SCHEMA.read_text())
+        properties = schema["properties"]
+        self.assertEqual(schema["required"], BOOT.INVENTORY_KEYS)
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(properties["schemaVersion"], {"const": BOOT.SCHEMA_VERSION})
+        infrastructure = properties["infrastructure"]["properties"]
+        self.assertEqual(
+            infrastructure["source"]["properties"]["repository"]["const"],
+            BOOT.INFRASTRUCTURE_REPOSITORY,
+        )
+        self.assertEqual(
+            properties["platform"]["properties"]["repository"]["const"],
+            BOOT.PLATFORM_REPOSITORY,
+        )
+        patterns = {
+            BOOT.ACCOUNT_PATTERN: infrastructure["accountId"]["pattern"],
+            BOOT.REGION_PATTERN: infrastructure["region"]["pattern"],
+            BOOT.PREFIX_PATTERN: infrastructure["namePrefix"]["pattern"],
+            BOOT.COMMIT_PATTERN: schema["$defs"]["commit"]["pattern"],
+            BOOT.NAME_PATTERN: schema["$defs"]["alias"]["pattern"],
+            BOOT.DATASOURCE_PATTERN: schema["$defs"]["datasourceUid"]["pattern"],
+            BOOT.INSTANCE_PATTERN: properties["grafana"]["properties"]["instance_id"][
+                "pattern"
+            ],
+            BOOT.SECURITY_GROUP_PATTERN: properties["clusters"][
+                "additionalProperties"
+            ]["properties"]["node_security_group_id"]["pattern"],
+            BOOT.NAMESPACE_PATTERN: properties["namespaces"]["additionalProperties"][
+                "items"
+            ]["pattern"],
+        }
+        for expected, pattern in patterns.items():
+            self.assertEqual(pattern, "^" + expected + "$")
+        self.assertEqual(
+            set(
+                properties["namespaces"]["additionalProperties"]["items"]["not"]["enum"]
+            ),
+            BOOT.RESERVED_NAMESPACES,
+        )
+        self.assertEqual(
+            set(
+                properties["clusters"]["additionalProperties"]["required"]
+            ),
+            set(inventory()["clusters"]["hml-1"]),
+        )
+        self.assertEqual(
+            set(properties["grafana"]["required"]), set(inventory()["grafana"])
+        )
 
 
 class SecretTest(Fixture):
@@ -468,7 +571,7 @@ class GitOpsTest(Fixture):
         versions = json.loads(BOOT.CHARTS.read_text())["workloadTemplateVersions"]
         self.assertEqual(versions, ["0.1.0", "0.2.0"])
         self.assertIn(chart["version"], versions)
-        releases = json.loads((ROOT / "foundation/workload-releases.json").read_text())
+        releases = json.loads((ROOT / "kubernetes/workload-releases.json").read_text())
         self.assertTrue(set(versions) <= set(releases))
         selector = BOOT.applicationset_manifest(
             self.inventory["clusters"][0],

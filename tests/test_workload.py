@@ -219,31 +219,5 @@ class WorkloadTests(unittest.TestCase):
         self.assertNotEqual(render(self.api, "another-namespace").returncode, 0)
 
 
-class GitOpsTests(unittest.TestCase):
-    def test_discovery_uses_explicit_opt_in_and_same_commit_for_values(self):
-        appset = yaml.safe_load((ROOT / "gitops/hml/applicationset.yaml").read_text())["spec"]
-        generators = appset["generators"][0]["matrix"]["generators"]
-        provider = generators[0]["scmProvider"]
-        self.assertEqual(provider["github"]["organization"], "Framoryx")
-        self.assertFalse(provider["github"]["allBranches"])
-        self.assertEqual(provider["filters"][0]["pathsExist"], ["deploy/config.yaml"])
-        self.assertIn("framoryx-deploy", provider["filters"][0]["labelMatch"])
-        self.assertEqual(generators[1]["git"]["revision"], "{{ .sha }}")
-        application = appset["template"]["spec"]
-        self.assertEqual(application["sources"][1]["targetRevision"], "{{ .sha }}")
-        self.assertEqual(application["sources"][0]["helm"]["valueFiles"], ["$values/deploy/config.yaml"])
-        self.assertNotIn("automated", application["syncPolicy"])
-        self.assertEqual(application["project"], "framoryx-hml")
-        self.assertTrue(appset["syncPolicy"]["preserveResourcesOnDeletion"])
-
-    def test_project_limits_destinations_and_resource_kinds(self):
-        project = yaml.safe_load((ROOT / "gitops/hml/project.yaml").read_text())["spec"]
-        self.assertEqual(project["destinations"], [{"name": "hml-1", "namespace": "framoryx-hml"}])
-        self.assertEqual(project["clusterResourceBlacklist"], [{"group": "*", "kind": "*"}])
-        kinds = {entry["kind"] for entry in project["namespaceResourceWhitelist"]}
-        self.assertEqual(kinds, {"Deployment", "Service", "ConfigMap", "ServiceAccount", "HorizontalPodAutoscaler", "HTTPRoute"})
-        self.assertEqual(project["sourceRepos"], ["https://github.com/Framoryx/*"])
-
-
 if __name__ == "__main__":
     unittest.main()

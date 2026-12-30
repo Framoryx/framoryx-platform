@@ -1,0 +1,24 @@
+name: Publicar versões do chart de workload
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+concurrency:
+  group: release-workload
+  cancel-in-progress: false
+jobs:
+  chart-releases:
+    name: Publicar referências imutáveis dos charts aprovados
+    if: github.ref == 'refs/heads/main' && github.repository == 'Framoryx/framoryx-platform'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+    - name: Obter histórico para validar versões dos charts
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: true
+    - name: Publicar tags sem sobrescrever versões
+      run: python3 scripts/release-workload.py

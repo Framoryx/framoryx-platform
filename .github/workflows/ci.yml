@@ -29,7 +29,7 @@ jobs:
         helm lint charts/workload --strict --namespace example-hml -f examples/api/config.yaml
         helm lint charts/workload --strict --namespace example-hml -f examples/worker/config.yaml
   chart-tests:
-    name: Testes de manifests, configuração e entrega
+    name: Testes de manifests, bootstrap, bundle e entrega
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -55,10 +55,11 @@ jobs:
           echo "FRAMORYX_REQUIRE_KUBERNETES_CHARTS=1"
           echo "FRAMORYX_ARGOCD_CHART=$RUNNER_TEMP/charts/argo-cd-10.20.14.tgz"
         } >> "$GITHUB_ENV"
-    - name: Executar testes
-      run: python -m unittest discover -s tests -p 'test_*.py'
-    - name: Testar validação do bundle privado
-      run: python -m unittest discover -s terraform/modules/cluster-bootstrap/tests -p 'test_*.py'
+    - name: Executar testes da plataforma Kubernetes
+      run: |
+        for suite in workload kubernetes_bootstrap observability bundle; do
+          python -m unittest discover -s tests -p "test_${suite}.py"
+        done
   manifests:
     name: Renderização Kubernetes e empacotamento
     runs-on: ubuntu-24.04
@@ -75,28 +76,8 @@ jobs:
         helm template api charts/workload -f examples/api/config.yaml --namespace example-hml > /tmp/api.yaml
         helm template worker charts/workload -f examples/worker/config.yaml --namespace example-hml > /tmp/worker.yaml
         helm package charts/workload --destination /tmp
-  terraform-format:
-    name: Formatação Terraform de homologação
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-    - name: Obter código
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      with:
-        persist-credentials: false
-    - name: Instalar Terraform com checksum verificado
-      run: bash scripts/install-terraform.sh
-    - name: Verificar formatação
-      run: terraform fmt -check -recursive terraform
-  terraform-tests:
-    name: Validação e planos simulados Terraform
-    strategy:
-      fail-fast: false
-      matrix:
-        directory:
-        - terraform/environments/hml
-        - terraform/modules/cluster-bootstrap
-        - terraform/modules/workload-identity
+  kubernetes-security:
+    name: Segurança dos manifests Kubernetes
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -104,30 +85,17 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         persist-credentials: false
-    - name: Instalar Terraform com checksum verificado
-      run: bash scripts/install-terraform.sh
-    - name: Inicializar sem backend
-      working-directory: ${{ matrix.directory }}
-      run: terraform init -backend=false -input=false -lockfile=readonly
-    - name: Validar configuração
-      working-directory: ${{ matrix.directory }}
-      run: terraform validate -no-color
-    - name: Testar com provider simulado
-      working-directory: ${{ matrix.directory }}
-      run: terraform test -no-color
-  security:
-    name: Segurança da infraestrutura Terraform
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-    - name: Obter código
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      with:
-        persist-credentials: false
+    - name: Instalar Helm com checksum verificado
+      run: bash scripts/install-helm.sh
     - name: Instalar Trivy com checksum verificado
       run: bash scripts/install-security-tool.sh trivy
-    - name: Verificar configurações de infraestrutura
-      run: trivy config --ignorefile .trivyignore.yaml --tf-vars tests/fixtures/hml.variables.json --severity HIGH,CRITICAL --exit-code 1 terraform
+    - name: Renderizar exemplos do chart
+      run: |
+        mkdir -p "$RUNNER_TEMP/rendered"
+        helm template api charts/workload -f examples/api/config.yaml --namespace example-hml > "$RUNNER_TEMP/rendered/api.yaml"
+        helm template worker charts/workload -f examples/worker/config.yaml --namespace example-hml > "$RUNNER_TEMP/rendered/worker.yaml"
+    - name: Bloquear achados altos e críticos
+      run: trivy config --severity HIGH,CRITICAL --exit-code 1 "$RUNNER_TEMP/rendered"
   secrets:
     name: Segredos no histórico Git
     runs-on: ubuntu-24.04
@@ -156,7 +124,7 @@ jobs:
     - name: Validar sintaxe
       run: |
         actionlint
-        bash -n scripts/install-helm.sh scripts/install-terraform.sh scripts/install-security-tool.sh
+        bash -n scripts/install-helm.sh scripts/install-security-tool.sh
   required-checks:
     name: Verificações obrigatórias da plataforma
     if: always()
@@ -164,13 +132,9 @@ jobs:
     - chart-lint
     - chart-tests
     - manifests
-    - terraform-format
-    - terraform-tests
-    - security
+    - kubernetes-security
     - secrets
     - workflow
-    - foundation
-    - foundation-security
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -187,36 +151,3 @@ jobs:
             raise SystemExit("Jobs sem sucesso: " + ", ".join(failed))
         print("Todos os jobs aprovados.")
         PY
-  foundation:
-    name: Validar bootstrap CloudFormation e permissões
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-    - name: Obter código
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      with:
-        persist-credentials: false
-    - name: Preparar Python
-      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-      with:
-        python-version: '3.12'
-    - name: Instalar validador com dependências fixadas e hashes
-      run: python -m pip install --require-hashes -r scripts/requirements-cfn.txt
-    - name: Validar schema e funções do bootstrap
-      run: cfn-lint foundation/hml.json
-    - name: Conferir trust, estado, isolamento e limites IAM
-      run: python -m unittest discover -s tests -p 'test_foundation.py'
-  foundation-security:
-    name: Segurança do bootstrap CloudFormation
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-    - name: Obter código
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      with:
-        persist-credentials: false
-    - name: Instalar Trivy fixado
-      run: bash scripts/install-security-tool.sh trivy
-    - name: Bloquear achados altos e críticos no bootstrap
-      run: trivy config --cf-params tests/fixtures/foundation.parameters.json --severity HIGH,CRITICAL --exit-code
-        1 foundation
